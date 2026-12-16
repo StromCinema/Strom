@@ -1,0 +1,42 @@
+# Dependencies and build output
+node_modules/
+dist/
+dist-lg/
+release/
+build/
+.gradle/
+.idea/
+*.apk
+*.aab
+*.ipk
+*.wgt
+samsung-tizen/dist/
+
+# Secrets and private settings – never in git
+wrangler.toml
+.wrangler/
+.dev.vars
+.env
+.env.*
+*.p12
+*.pem
+*.key
+*.keystore
+*.jks
+local.properties
+strom-identity.json
+strom-config.json
+plexus-config.json
+author-signature.xml
+signature*.xml
+
+# Your own data (library, posters, progress)
+data/
+*.log
+mpvlog.txt
+
+# Big tools you add yourself
+ffmpeg.exe
+ffprobe.exe
+mpv/
+vendor/

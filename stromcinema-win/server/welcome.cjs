@@ -1,0 +1,100 @@
+// First start: "How will you use Strøm on this PC?" (server and player / player only / server only), and the
+// "Watch anywhere with Strøm Web" box shown once a server is set up (also from the tray menu and the settings).
+// The page runs in a small window of the desktop app; it saves through /api/mode and tells the app with
+// window.stromDesktop.welcomeDone(mode) so the app can open the right windows.
+
+const MODES = ['both', 'server', 'player'];
+
+/** this PC's way of running; older configs only knew serverOnly */
+function modeOf(config) {
+  if (MODES.includes(config.mode)) return config.mode;
+  if (config.serverOnly) return 'server';
+  return (config.libraryPaths || []).length ? 'both' : '';   // '' = not chosen yet (first start)
+}
+
+/** Player only can be chosen (player-main.cjs and player-shell.cjs); false would show it as COMING SOON again */
+const PLAYER_READY = true;
+
+const WELCOME_HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Welcome to Strøm</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;font:16px system-ui,"Segoe UI",sans-serif;background:#0c0918;color:#f5f0ff;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.card{width:min(760px,92vw);padding:34px 38px 30px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:3px;margin-bottom:26px}
+.brand i{font-style:normal;width:32px;height:32px;border-radius:9px;background:#6c48ec;display:grid;place-items:center;letter-spacing:0}
+h1{font-size:28px;margin:0 0 8px}.lead{color:#9b91b5;margin:0 0 24px;line-height:1.5}
+.modes{display:grid;gap:12px}
+.mode{all:unset;box-sizing:border-box;display:grid;grid-template-columns:52px 1fr;gap:16px;align-items:center;padding:18px 20px;border:1px solid #2e2450;border-radius:14px;background:#130e26;cursor:pointer}
+.mode:hover,.mode:focus-visible{border-color:#8d6bff;background:#1d1636}
+.mode[aria-disabled=true]{opacity:.5;cursor:default}.mode[aria-disabled=true]:hover{border-color:#2e2450;background:#130e26}
+.mode .ic{width:52px;height:52px;border-radius:12px;background:#221a44;display:grid;place-items:center}
+.mode .ic svg{width:28px;height:28px;fill:none;stroke:#b9a8ff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.mode b{display:block;font-size:18px;margin-bottom:4px}.mode span{color:#b3a8d4;line-height:1.45}
+.mode em{font-style:normal;font-size:12px;font-weight:700;color:#e8b04b;margin-left:8px;letter-spacing:.5px}
+.note{color:#7d7399;font-size:14px;margin:18px 2px 0}
+.code{display:flex;align-items:center;gap:14px;margin:6px 0 20px;padding:16px 18px;border:1px solid #2e2450;border-radius:14px;background:#130e26}
+.code .k{color:#9b91b5;font-size:14px}.code .v{font-size:26px;font-weight:700;letter-spacing:2px;font-variant-numeric:tabular-nums}
+.url{color:#b9a8ff;word-break:break-all}
+.steps{margin:0 0 22px;padding-left:22px;line-height:1.7;color:#d8d0f5}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+button{padding:12px 24px;border:0;border-radius:10px;background:#2a2050;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+button.primary{background:#6c48ec}button:focus-visible{outline:3px solid #b9a8ff;outline-offset:2px}
+#msg{color:#9fe3a0;margin-left:6px;align-self:center}
+[hidden]{display:none!important}
+.privacy{margin:22px 0 0;font-size:13px}.privacy a{color:#8a80a8;text-decoration:none}.privacy a:hover{color:#d8d0f5}</style></head><body><div class="card">
+<div class="brand"><i>S</i>STRØM</div>
+
+<section id="vMode" hidden>
+<h1>How will you use Strøm on this PC?</h1>
+<p class="lead">You can change this later in Settings.</p>
+<div class="modes">
+<button class="mode" data-mode="both"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M10 8l4 2-4 2z"/></svg></span><span><b>Server and player</b><span>My films are on this PC, and I also watch here.</span></span></button>
+<button class="mode" data-mode="player"><span class="ic"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12" rx="2"/><path d="M7 20h10"/><circle cx="12" cy="11" r="2.5"/></svg></span><span><b>Player only<em id="soon" hidden>COMING SOON</em></b><span>I watch here; my films are on another PC. Good for a home theater PC or a projector. Strøm finds your server on the network.</span></span></button>
+<button class="mode" data-mode="server"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="7" rx="1.5"/><rect x="4" y="13.5" width="16" height="7" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></svg></span><span><b>Server only</b><span>This PC shares my films. I watch on TVs, phones and other PCs. Strøm runs quietly in the system tray.</span></span></button>
+</div>
+<p class="note">Not sure? Choose <b>Server and player</b>.</p>
+</section>
+
+<section id="vWeb" hidden>
+<h1>Watch anywhere with Strøm Web</h1>
+<p class="lead">Open Strøm Web in any browser – phone, tablet or computer – and enter your server code. You approve the device here once, and your library is there, at home and away.</p>
+<div class="code"><div><div class="k">Your server code</div><div class="v" id="webId">…</div></div></div>
+<ol class="steps"><li>Open <span class="url" id="webUrl"></span> in a browser.</li><li>Enter the code above.</li><li>Approve the device on this PC when Strøm asks.</li></ol>
+<div class="btns"><button class="primary" id="copy">Copy link</button><button id="done">Done</button><span id="msg"></span></div>
+<p class="note" id="noCloud" hidden>Strøm Web needs Strøm Cloud. It is still connecting – open this again from the Strøm Web page in Settings in a moment.</p>
+</section>
+
+<p class="privacy"><a id="privacyLink" href="#" target="_blank" rel="noopener">Privacy policy</a></p>
+</div><script>
+const $=(id)=>document.getElementById(id);
+const desk=window.stromDesktop||{};
+const view=(location.hash||'#mode').slice(1);
+(async()=>{
+  const s=await (await fetch('/api/welcome')).json();if(s.privacyUrl)$('privacyLink').href=s.privacyUrl;
+  if(view==='web'){
+    $('vWeb').hidden=false;
+    $('webUrl').textContent=s.webUrl||'';
+    $('webId').textContent=s.id||'—';
+    $('noCloud').hidden=!!s.id;
+    fetch('/api/welcome/web-seen',{method:'POST'}).catch(()=>{});
+    $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(s.webUrl);$('msg').textContent='Copied.';}catch(e){$('msg').textContent=s.webUrl;}};
+    $('done').onclick=()=>desk.closeWelcome?desk.closeWelcome():window.close();
+    $('done').focus();
+  }else{
+    $('vMode').hidden=false;
+    const player=document.querySelector('[data-mode=player]');
+    if(!s.playerReady){player.setAttribute('aria-disabled','true');$('soon').hidden=false;}
+    for(const b of document.querySelectorAll('.mode')){
+      b.onclick=async()=>{
+        if(b.getAttribute('aria-disabled')==='true')return;
+        const mode=b.dataset.mode;
+        await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+        if(desk.welcomeDone)desk.welcomeDone(mode);else window.close();
+      };
+    }
+    document.querySelector('[data-mode=both]').focus();
+  }
+})();
+</script></body></html>`;
+
+module.exports = { MODES, modeOf, PLAYER_READY, WELCOME_HTML };
