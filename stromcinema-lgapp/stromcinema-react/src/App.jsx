@@ -5,6 +5,7 @@ import Intro from './Intro.jsx';
 import { getSavedServer, forgetServer, exitApp, openSettings, isDesktop } from './native.lg.js';
 import { consumeReturning, loadLibCache } from './session.js';
 import { dlog } from './debug.js';
+import { DEMO_HOST } from './demo.js';
 
 function introMode() { try { return localStorage.getItem('strom_intro') || 'on'; } catch { return 'on'; } }
 
@@ -28,7 +29,10 @@ export default function App() {
 
   const body = screen === 'library' ? (
     <Library
+      key={host}
       host={host}
+      onDemo={() => setHost(DEMO_HOST)}                           // the Windows app: Back → Try the demo
+      onLeaveDemo={async () => setHost(await getSavedServer())}   // … and Back → Back to my library
       onChangeServer={isDesktop ? openSettings : async () => { await forgetServer(); setSkipSaved(true); setGateKey((k) => k + 1); setScreen('gate'); }}
       onLostServer={() => { setSkipSaved(false); setGateKey((k) => k + 1); setScreen('gate'); }}
       onExit={exitApp}

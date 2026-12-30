@@ -146,3 +146,8 @@ export function exitApp() {
 
 // Playback lives in tizenPlayer.js (Samsung AVPlay + the on-screen player UI).
 export { playVideo } from './tizenPlayer.js';
+
+/** Demo (demo.js): the address of a demo clip inside the widget (demo/ next to index.html), for AVPlay. */
+export function demoVideoUrl(file) {
+  return new URL(`demo/${file}`, window.location.href).href;
+}

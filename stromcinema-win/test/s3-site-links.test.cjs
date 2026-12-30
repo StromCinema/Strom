@@ -44,14 +44,14 @@ test('the server: the welcome box points at /app/, Settings knows /app/ and the 
       assert.equal(s.appUrl, web);
       assert.equal(s.privacyUrl, cloudMod.siteUrls(cloudUrl).privacy);
       const html = await (await fetch(`${base}/setup`)).text();
-      assert.match(html, /<a id="privacyLink" class="privacy" href="#" target="_blank" rel="noopener">Privacy policy<\/a><\/aside>/);
+      assert.match(html, /<a id="privacyLink" class="privacy" href="#" target="_blank" rel="noopener">Privacy policy<\/a><a class="privacy" href="\/licenses" target="_blank" rel="noopener">Open-source licences<\/a><small id="appVersion"[^>]*>Strøm \d+\.\d+\.\d+<\/small><\/aside>/);
       const js = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
       assert.doesNotThrow(() => new Function(js));
       assert.match(js, /if\(s\.appUrl\)\{\$\('webHow'\)/, 'the Strøm Web link uses /app/');
       const wel = await (await fetch(`${base}/welcome`)).text();
       assert.match(wel, /id="privacyLink"[^>]*>Privacy policy</);
       assert.doesNotThrow(() => new Function(wel.slice(wel.lastIndexOf('<script>') + 8, wel.lastIndexOf('</script>'))));
-    } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true }); }
+    } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
   }
 });
 
@@ -80,5 +80,5 @@ test('Player only: its settings page links to the privacy policy, and only Strø
     assert.deepEqual(windows[0].open({ url: s.privacyUrl }), { action: 'deny' });
     assert.deepEqual(windows[0].open({ url: 'https://evil.example/' }), { action: 'deny' });
     assert.deepEqual(opened, [s.privacyUrl]);
-  } finally { await p.shell.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await p.shell.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

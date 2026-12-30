@@ -106,5 +106,5 @@ test('with FFmpeg: when the upload is shared, a new film gets a smaller picture 
     assert.doesNotMatch((await plan()).why, /shared/);
     cap = 0;                                               // no limit
     assert.doesNotMatch((await plan()).why, /shared/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

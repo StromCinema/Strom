@@ -1,30 +1,55 @@
 # Strøm
 
-Free media server for Windows, with apps for Android TV, Samsung (Tizen), LG (webOS), a browser app (Strøm Web) and Strøm Cloud.
+Free media server for Windows, with apps for Android TV, Samsung (Tizen), LG (webOS), and browser access through Strøm Web.
 
-## Folders
+## Platforms
 
-| Folder | What it is | On the PC |
-|---|---|---|
-| `stromcinema-win/` | Windows app: Electron + Express server, mpv, settings page | `stromcinema-win/` |
-| `stromcinema-android/strom-tv/` | React shelf for Android TV, Samsung (Tizen) and the Windows shelf | `stromcinema-android/strom-tv/` |
-| `stromcinema-lgapp/stromcinema-react/` | LG (webOS) copy of the shelf | `stromcinema-lgapp/stromcinema-react/` |
-| `stromcinema-cloud/` | Strøm Cloud (Cloudflare Worker), the website and Strøm Web | your cloud folder |
-| `tizen-workspace/` | Samsung `config.xml` and icon (the build is copied here to make the .wgt) | `tizen-workspace/` |
-| `stromcinema-android/server-old/` | Old server code, kept for reference | |
+- Windows
+- Android TV
+- Samsung (Tizen)
+- LG (webOS)
+- Strøm Web
 
-## Never in git
+## Repository structure
 
-See `.gitignore`: `wrangler.toml`, `.wrangler/`, signing certificates (`*.p12`), `strom-identity.json`, `strom-config.json`, `plexus-config.json`, `local.properties`, user data (`data/`), `node_modules/` and build output (`dist/`, `release/`, `*.apk`, `*.wgt`, `*.ipk`).
+| Folder | Description |
+|---|---|
+| `stromcinema-win/` | Windows application, Electron, Express server, mpv and settings interface |
+| `stromcinema-android/strom-tv/` | React-based interface for Android TV, Samsung Tizen and the Windows shelf |
+| `stromcinema-lgapp/stromcinema-react/` | React-based interface for LG webOS |
+| `stromcinema-lgapp/StromCinema-webOS/` | Packaged LG webOS application |
+| `tizen-workspace/` | Samsung Tizen application configuration and icon |
+
+## Build and development
+
+Use the current Windows server in `stromcinema-win/`. The former Android-side server is not supported or included. See the [TV app build instructions](stromcinema-android/README.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## License
+
+The original Strøm code is publicly viewable, with copyright retained. See [LICENSE](LICENSE). Third-party code and assets remain under their respective licenses.
+
+## Strøm Cloud
+
+Strøm Cloud is a separately maintained service. Its server-side source code is not included in this repository.
+
+The client-side integrations required to communicate with Strøm Cloud are included.
+
+- Website: https://strom-cloud.stromweb.workers.dev/
+- Strøm Web: https://strom-cloud.stromweb.workers.dev/app/
+- Privacy policy: https://strom-cloud.stromweb.workers.dev/privacy/
+
+## Local configuration and sensitive files
+
+Private configuration, installation identities, credentials, signing certificates, local databases, user data and development-specific settings must not be committed.
+
+See `.gitignore` for exclusion rules.
 
 ## Tests
 
-```
-cd stromcinema-win
-node --test "test/*.test.cjs"
-```
+Run the Windows application and server tests:
 
-```
-cd stromcinema-cloud
-node --test "test/*.test.*"
+```sh
+cd stromcinema-win
+npm ci
+node --test "test/*.test.cjs"
 ```

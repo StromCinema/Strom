@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, shell, safeStorage, Notification } = require('electron');
 const path = require('path');
 const os = require('os');
+const { isAllowedOrigin, guardNavigation } = require('./server/navigation.cjs');
 
 app.setName('Strom');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); // lets the start-up intro play its sound
@@ -16,7 +17,7 @@ function secure(w) {
     if (srv && require('./server/cloud.cjs').isSiteUrl(url, srv.getConfig().cloudUrl)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(origin())) e.preventDefault(); });
+  guardNavigation(w.webContents, (url) => isAllowedOrigin(url, [origin()]));
 }
 
 function createMainWindow() {
@@ -172,6 +173,7 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.on('strom-info', (e) => { e.returnValue = { host: `127.0.0.1:${srv.port}` }; });
+  // Grid on this PC: posters per row (Settings → Windows player); the shelf asks when it lays out the grid
   ipcMain.handle('strom-play', async (e, opts) => {
     try {
       const r = await player.play(opts);

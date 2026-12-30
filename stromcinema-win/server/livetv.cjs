@@ -22,7 +22,9 @@ const https = require('https');
 const dns = require('dns');
 const net = require('net');
 
-const STORE_BUILD = false;
+// Electron sets process.windowsStore when Strøm runs as the Microsoft Store (MSIX) package, so the Store version is always a
+// Store build without anyone having to change this line.
+const STORE_BUILD = false || process.windowsStore === true;
 
 const MAX_PLAYLISTS = 30;
 const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024;
@@ -126,10 +128,19 @@ function isPrivateAddress(ip) {
     return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
   }
   if (net.isIPv6(s)) {
-    if (s === '::' || s === '::1') return true;
-    const m4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s);
-    if (m4) return isPrivateAddress(m4[1]);
-    return /^f[cd]/.test(s) || /^fe[89ab]/.test(s) || /^ff/.test(s);
+    // WHATWG URL canonicalizes expanded, compressed and dotted IPv4-mapped IPv6 spellings.
+    // Reject scope identifiers; a public HTTP proxy never needs an interface-local address.
+    if (s.includes('%')) return true;
+    let host;
+    try { host = new URL(`http://[${s}]/`).hostname.slice(1, -1); } catch { return true; }
+    const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (mapped) {
+      const hi = parseInt(mapped[1], 16), lo = parseInt(mapped[2], 16);
+      return isPrivateAddress([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.'));
+    }
+    // Only global-unicast IPv6. Exclude transition ranges which can embed IPv4 addresses.
+    return !/^[23][0-9a-f]{3}:/.test(host)
+      || /^2002:/.test(host) || /^2001:(?:0*:|db8:)/.test(host);
   }
   return true;   // not an address at all
 }

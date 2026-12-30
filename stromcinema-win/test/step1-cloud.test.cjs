@@ -169,5 +169,98 @@ test('setup page shows the installation, never the key; sharing off by default',
     const bad = await (await fetch(`${base}/api/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cloudUrl: 'http://evil.example.com' }) })).json();
     assert.match(bad.cloudError, /https/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'strom-config.json'), 'utf8')).cloudUrl, '');
-  } finally { await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+});
+
+test('credentials are hidden immediately when the address changes or sharing is disabled', async () => {
+  const cfg = { cloudUrl: URL_OK }, w = fakeWorker(), dir = tmp();
+  const c = createCloud({ getConfig: () => cfg, dataDir: dir, fetchImpl: w.fetchImpl, log: quiet, timers: fakeTimers() });
+  try {
+    await c.start();
+    const id = c.status().id;
+    cfg.cloudUrl = 'https://other.example.workers.dev';
+    assert.equal(c.authHeaders(), null);
+    assert.equal(c.status().id, '');
+    cfg.cloudUrl = '';
+    await c.reconfigure();
+    assert.equal(c.authHeaders(), null);
+    assert.equal(c.status().id, '');
+    assert.equal(c.status().state, 'off');
+    cfg.cloudUrl = URL_OK;
+    await c.reconfigure();
+    assert.equal(c.status().id, id, 'turning Cloud back on at the same address retains the installation');
+    c.stop();
+    assert.equal(c.authHeaders(), null);
+  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('registration response from a previous Cloud cannot become the identity of a new Cloud', async () => {
+  const cfg = { cloudUrl: URL_OK }, dir = tmp(), calls = [];
+  let release, started;
+  const begun = new Promise((resolve) => { started = resolve; });
+  const reply = (id, secret) => ({ status: 201, json: async () => ({ id, secret, name: 'Test', expiresAt: 1000 }) });
+  const c = createCloud({ getConfig: () => cfg, dataDir: dir, log: quiet, timers: fakeTimers(),
+    fetchImpl: async (url, init) => {
+      calls.push({ url, auth: init.headers.Authorization, redirect: init.redirect });
+      if (url.startsWith(URL_OK)) { started(); return new Promise((resolve) => { release = () => resolve(reply('SC-0000000A', 'fake-old-secret')); }); }
+      return reply('SC-0000000B', 'fake-new-secret');
+    } });
+  try {
+    const first = c.start(); await begun;
+    cfg.cloudUrl = 'https://other.example.workers.dev';
+    const changed = c.reconfigure();
+    assert.equal(c.authHeaders(), null);
+    release(); await Promise.all([first, changed]);
+    assert.deepEqual(calls, [
+      { url: URL_OK + '/install/register', auth: undefined, redirect: 'error' },
+      { url: cfg.cloudUrl + '/install/register', auth: undefined, redirect: 'error' },
+    ]);
+    assert.equal(c.status().id, 'SC-0000000B');
+    assert.equal(c.authHeaders().Authorization, 'Bearer fake-new-secret');
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'strom-identity.json'), 'utf8'));
+    assert.equal(saved.cloudUrl, cfg.cloudUrl);
+    assert.equal(saved.secret, 'fake-new-secret');
+  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a late expired heartbeat cannot re-register when Cloud has been turned off', async () => {
+  const cfg = { cloudUrl: URL_OK }, w = fakeWorker(), dir = tmp(), requests = [];
+  let started, release;
+  const begun = new Promise((resolve) => { started = resolve; });
+  const c = createCloud({ getConfig: () => cfg, dataDir: dir, log: quiet, timers: fakeTimers(),
+    fetchImpl: async (url, init) => {
+      requests.push(new URL(url).pathname);
+      if (requests.length === 1) return w.fetchImpl(url, init);
+      started();
+      return new Promise((resolve) => { release = () => resolve({ status: 401, json: async () => ({ error: 'expired' }) }); });
+    } });
+  try {
+    await c.start();
+    const heartbeat = c.reconfigure(); await begun;
+    cfg.cloudUrl = '';
+    const off = c.reconfigure();
+    release(); await Promise.all([heartbeat, off]);
+    assert.deepEqual(requests, ['/install/register', '/install/heartbeat']);
+    assert.equal(c.authHeaders(), null);
+    assert.equal(c.status().state, 'off');
+  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stopping during a registration discards the response and hides credentials', async () => {
+  const cfg = { cloudUrl: URL_OK }, dir = tmp();
+  let started, release;
+  const begun = new Promise((resolve) => { started = resolve; });
+  const c = createCloud({ getConfig: () => cfg, dataDir: dir, log: quiet, timers: fakeTimers(),
+    fetchImpl: async () => {
+      started();
+      return new Promise((resolve) => { release = () => resolve({ status: 201, json: async () => ({ id: 'SC-0000000A', secret: 'fake-secret', name: 'Test' }) }); });
+    } });
+  try {
+    const first = c.start(); await begun;
+    c.stop();
+    release(); await first;
+    assert.equal(c.status().state, 'off');
+    assert.equal(c.authHeaders(), null);
+    assert.equal(fs.existsSync(path.join(dir, 'strom-identity.json')), false);
+  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

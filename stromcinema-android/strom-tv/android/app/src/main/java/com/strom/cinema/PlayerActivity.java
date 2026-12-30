@@ -179,6 +179,9 @@ public class PlayerActivity extends AppCompatActivity {
     // already applied the resume seek" explicit instead of inferring it from
     // a timing-dependent proxy.
     private boolean resumeSeekApplied = false;
+    // "Match the TV to the film" (Strøm setting refreshRate: "off" | "switch"): asked for once per film
+    private String refreshRate = "off";
+    private boolean refreshTried = false;
 
     // ── Subtitle style ────────────────────────────────────────────────────
     private int   subColorIdx  = 0;          // index into SUB_COLORS; 0 = White
@@ -290,6 +293,7 @@ public class PlayerActivity extends AppCompatActivity {
         explicitSub = explicitSubOff || hasExtSub || initSubIdx >= 0;
         String prefAudio = getIntent().getStringExtra("preferredAudio");
         String prefSub   = getIntent().getStringExtra("preferredSubtitle");
+        refreshRate = "switch".equals(getIntent().getStringExtra("refreshRate")) ? "switch" : "off";
         loadSavedSubtitleSelection(url, title, episodeLabel);
         if (explicitSub) savedSubtitleSignature = null;   // this start's choice wins over what was remembered
         android.util.Log.d("PlayerActivity", "onCreate — startTimeMs from intent=" + startTimeMs
@@ -388,6 +392,7 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onPlaybackStateChanged(int state) {
                 android.util.Log.d("PlayerActivity", "Playback state=" + state);
                 if (state == androidx.media3.common.Player.STATE_READY) {
+                    matchRefreshRate();
                     updateInfoPanel();
                     // Fallback only. The primary resume mechanism is the startPositionMs
                     // passed to setMediaItem() below, which ExoPlayer applies as part of
@@ -2252,6 +2257,40 @@ public class PlayerActivity extends AppCompatActivity {
         result.putExtra("durationMs", dur);
         setResult(RESULT_OK, result);
         finish();
+    }
+
+    /**
+     * "Match the TV to the film": ask for the display mode (same size) whose refresh rate fits the film's frame rate –
+     * 23.976 fps gets 23.976 Hz, 25 fps 50 Hz (RefreshMatch.java). The wish belongs to this window, so Android goes back
+     * to the usual mode by itself when the player closes. The film waits while the TV changes mode (it shows black).
+     */
+    private void matchRefreshRate() {
+        if (refreshTried || !"switch".equals(refreshRate) || player == null) return;
+        refreshTried = true;
+        if (android.os.Build.VERSION.SDK_INT < 23) return;
+        try {
+            androidx.media3.common.Format f = player.getVideoFormat();
+            float fps = f != null ? f.frameRate : -1f;
+            android.view.Display display = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode cur = display.getMode();
+            android.view.Display.Mode[] modes = display.getSupportedModes();
+            int[] ids = new int[modes.length], ws = new int[modes.length], hs = new int[modes.length];
+            float[] rates = new float[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                ids[i] = modes[i].getModeId(); ws[i] = modes[i].getPhysicalWidth(); hs[i] = modes[i].getPhysicalHeight(); rates[i] = modes[i].getRefreshRate();
+            }
+            int best = RefreshMatch.choose(fps, cur.getModeId(), cur.getPhysicalWidth(), cur.getPhysicalHeight(), cur.getRefreshRate(), ids, ws, hs, rates);
+            android.util.Log.d("PlayerActivity", "refresh match: film " + fps + " fps, screen " + cur.getRefreshRate() + " Hz, mode " + (best == 0 ? "kept" : String.valueOf(best)));
+            if (best == 0) return;
+            final boolean wasPlaying = player.getPlayWhenReady();
+            player.pause();
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = best;
+            getWindow().setAttributes(lp);
+            hideHandler.postDelayed(() -> { if (player != null && wasPlaying) player.play(); }, 2500);
+        } catch (Exception e) {
+            android.util.Log.w("PlayerActivity", "refresh match failed: " + e);
+        }
     }
 
     @Override

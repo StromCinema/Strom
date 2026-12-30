@@ -23,7 +23,7 @@ const ALLOWED = [
   new RegExp('^/api/tv/categories$'),
   new RegExp('^/api/share/catalog$'),
   new RegExp('^/api/tv/delivery(\\?hevc=[01])?$'),   // Strøm Web: Direct / Sound converted / Picture converted per film   // Share Your Library: what a friend may see (the owner checks who asks)
-  new RegExp(`^/api/tv/poster/${ID}$`),
+  new RegExp(`^/api/tv/poster/${ID}(\\?c=\\d{1,16})?$`),
   new RegExp(`^/api/stream/${ID}$`),
   new RegExp(`^/api/tv/tracks/${ID}$`),
   new RegExp(`^/api/tv/mediainfo/${ID}$`),   // codecs and length (no file name), for the players' time line
@@ -33,10 +33,11 @@ const ALLOWED = [
   new RegExp(`^/api/tv/live/plan/${ID}(\\?hevc=[01](&sub=\\d{1,2})?)?$`),
   // subtitles inside the film, as WebVTT (optionally a few minutes from a point in time)
   new RegExp(`^/api/tv/embedded-sub/${ID}/\\d{1,2}(\\?from=\\d{1,6}(\\.\\d{1,3})?&dur=\\d{1,4})?$`),
-  new RegExp(`^/api/tv/live/${SESSION}/(status|index\\.m3u8|init\\.mp4|seg_\\d{6}\\.(ts|m4s))$`),
+  new RegExp(`^/api/tv/live/${SESSION}/(status|(?:index|master)\\.m3u8|init\\.mp4|seg_\\d{6}\\.(ts|m4s))$`),
   // music, for the owner's own Strøm Web browsers (friends never get it: see share-catalog.cjs)
   // the owner's phone (a browser marked "can approve others" on the PC) answers pair requests; the server checks who asks
   new RegExp('^/api/web/approvals$'),
+  new RegExp('^/api/web/push$'),   // the phone's notifications: this server's public key and whether they are on
   // Live TV (never for friends: see share-catalog.cjs): channels, and the proxy for channels a browser cannot fetch itself
   new RegExp('^/api/livetv/libraries$'),
   new RegExp('^/api/livetv/channels\\?cat=[a-z0-9-]{1,40}$'),
@@ -48,7 +49,7 @@ const ALLOWED = [
 ];
 // the only addresses that may be called with another method: start, seek and stop a live playback session
 const ALLOWED_OTHER = {
-  POST: [new RegExp('^/api/livetv/favorite/ch-[0-9a-f]{16}$'), new RegExp('^/api/livetv/seen/ch-[0-9a-f]{16}/(ok|fail)$'), new RegExp(`^/api/tv/live/${ID}/start$`), new RegExp(`^/api/tv/live/${SESSION}/seek$`), new RegExp(`^/api/play/claim/${ID}$`), new RegExp('^/api/web/approvals/[0-9A-Fa-f]{16}/(always|tonight|deny)$')],
+  POST: [new RegExp('^/api/web/push(/test|/off)?$'), new RegExp('^/api/livetv/favorite/ch-[0-9a-f]{16}$'), new RegExp('^/api/livetv/seen/ch-[0-9a-f]{16}/(ok|fail)$'), new RegExp(`^/api/tv/live/${ID}/start$`), new RegExp(`^/api/tv/live/${SESSION}/seek$`), new RegExp(`^/api/play/claim/${ID}$`), new RegExp('^/api/web/approvals/[0-9A-Fa-f]{16}/(always|tonight|deny)$')],
   DELETE: [new RegExp(`^/api/tv/live/${SESSION}(\\?reason=[A-Za-z0-9%_-]{0,60})?$`)],
 };
 const MAX_BODY = 4096;

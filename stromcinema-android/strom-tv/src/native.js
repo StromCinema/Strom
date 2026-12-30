@@ -75,3 +75,11 @@ export function exitApp() {
   if (desktop) { desktop.quit(); return; }
   App.exitApp().catch(() => {});
 }
+
+/** Demo (demo.js): the address of a demo clip inside the app. On Android TV ExoPlayer reads it straight from the app's
+ *  own files (Capacitor puts the web files in assets/public); in a desktop browser it is next to index.html. */
+export function demoVideoUrl(file) {
+  const native = typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
+  if (native && !desktop) return `asset:///public/demo/${file}`;
+  return new URL(`demo/${file}`, window.location.href).href;
+}

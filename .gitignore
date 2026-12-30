@@ -40,3 +40,78 @@ ffmpeg.exe
 ffprobe.exe
 mpv/
 vendor/
+
+# Windows local binaries and archives
+/stromcinema-win/mpv.exe
+/stromcinema-win/server.zip
+
+# Android and Tizen local settings and signing
+.vscode/
+.cxx/
+*.pfx
+*keystore*.properties
+*signing*.properties
+profiles.xml
+
+# Android generated Capacitor files
+/stromcinema-android/strom-tv/android/capacitor-cordova-android-plugins/
+/stromcinema-android/strom-tv/android/app/src/main/assets/
+/stromcinema-android/strom-tv/android/app/src/main/res/xml/config.xml
+
+# LG project generated Capacitor files
+/stromcinema-lgapp/stromcinema-react/android/capacitor-cordova-android-plugins/
+/stromcinema-lgapp/stromcinema-react/android/app/src/main/assets/
+/stromcinema-lgapp/stromcinema-react/android/app/src/main/res/xml/config.xml
+
+# Cloudflare private configuration and local state
+/stromcinema-cloud/wrangler.json
+/stromcinema-cloud/wrangler.jsonc
+/stromcinema-cloud/.dev.vars.*
+/stromcinema-cloud/.cache/
+/stromcinema-cloud/*.sqlite*
+/stromcinema-cloud/**/*.sqlite*
+/stromcinema-cloud/*.db
+/stromcinema-cloud/**/*.db
+/stromcinema-cloud/*.db-wal
+/stromcinema-cloud/**/*.db-wal
+/stromcinema-cloud/*.db-shm
+/stromcinema-cloud/**/*.db-shm
+
+# Private Strom Cloud - excluded from public repository
+/stromcinema-cloud/
+
+# Private Cloud integration test
+/stromcinema-win/test/step1-server-to-cloud.test.js
+
+# Private local databases
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Private Web Push VAPID keys
+push-vapid.json
+
+# Rotated logs and private crash reports
+*.log.*
+*.dmp
+*.dump
+logs/
+crash-reports/
+Crashpad/
+
+# Private Microsoft Store identity and local test signing artifacts
+/stromcinema-win/installer/store-identity.json
+/stromcinema-win/installer/test-cert/
+
+# Legacy servers kept only in the private development archive
+/stromcinema-android/server-old/
+/stromcinema-android/server/
+
+# Accidental nested copies of active Windows implementation and tests
+/stromcinema-win/server/server/
+/stromcinema-win/server/test/

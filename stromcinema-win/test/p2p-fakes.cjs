@@ -119,4 +119,13 @@ function fakeOwnerServer(film) {
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ port: srv.address().port, close: () => new Promise((r) => srv.close(r)) })));
 }
 
-module.exports = { channelPair, fakeNdc, fakeHub, fakeOwnerServer };
+// Wait for the observable handshake, not a fixed sleep that can fire before
+// setImmediate callbacks when the test runner is under load.
+async function waitSignals(...peers) {
+  const end = performance.now() + 5000;
+  while (!peers.every((p) => p.status().signal === 'ready')) {
+    if (performance.now() >= end) throw new Error('test signalling handshake timed out');
+    await new Promise(setImmediate);
+  }
+}
+module.exports = { channelPair, fakeNdc, fakeHub, fakeOwnerServer, waitSignals };

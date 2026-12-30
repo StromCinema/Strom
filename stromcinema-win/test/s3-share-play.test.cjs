@@ -99,13 +99,13 @@ test('with FFmpeg: a friend\'s playback follows Remote quality, and only that fr
     await call('delete /api/tv/live/:sessionId', { params: { sessionId: seek.body.sessionId } });
     assert.equal(api.sessionPeer(seek.body.sessionId), '');
     await call('delete /api/tv/live/:sessionId', { params: { sessionId: own.body.sessionId } });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('through the direct connection: start (POST with body) and stop (DELETE) reach the owner only when allowed', async () => {
   const http = require('http');
   const { createP2P } = require('../server/p2p.cjs');
-  const { fakeNdc, fakeHub } = require('./p2p-fakes.cjs');
+  const { fakeNdc, fakeHub, waitSignals } = require('./p2p-fakes.cjs');
   const seen = [];
   const srv = http.createServer((req, res) => {
     let body = ''; req.on('data', (c) => { body += c; });
@@ -117,9 +117,9 @@ test('through the direct connection: start (POST with body) and stop (DELETE) re
   const owner = mk('SC-0000000B', srv.address().port, { shareAccess: friendAccess({ allowedCats: () => ['movies'], titleIds: () => new Set([A]), sessionPeer: (sid) => (sid === THEIRS ? 'SC-0000000A' : '') }) });
   const friend = mk('SC-0000000A', 1);
   owner.start(); friend.start();
-  await new Promise((r) => setTimeout(r, 30));
   const drain = async (r) => { const p = []; for await (const c of r.body) p.push(c); return Buffer.concat(p).toString(); };
   try {
+    await waitSignals(owner, friend);
     const r = await friend.fetchRemote('SC-0000000B', `/api/tv/live/${A}/start`, undefined, { method: 'POST', body: { audioTrack: 1, startAt: 0 } });
     assert.equal(r.status, 202);
     assert.equal(JSON.parse(await drain(r)).sessionId, THEIRS);

@@ -42,7 +42,7 @@ function parseVideo(rest, block) {
     const bps = line.match(/^\s*BPS[\w-]*\s*:\s*(\d+)/);
     if (bps && v.bitrateKbps === null) v.bitrateKbps = Math.round(Number(bps[1]) / 1000);
     const dv = line.match(/DOVI configuration record:.*?profile:\s*(\d+)/i);
-    if (dv) v.hdr.unshift(`Dolby Vision (profil ${dv[1]})`);
+    if (dv) { v.hdr.unshift(`Dolby Vision (profile ${dv[1]})`); v.dvProfile = Number(dv[1]); }
     if (/HDR10\+|dynamic metadata.*2094-40/i.test(line) && !v.hdr.includes('HDR10+')) v.hdr.push('HDR10+');
   }
   return v;

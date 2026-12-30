@@ -104,10 +104,10 @@ function groupAlbums(catId, tracks) {
   return out;
 }
 
-function createMusic({ getConfig, baseDir, findFfmpeg, axios, log = console, categories, foldersOf, now = () => Date.now() }) {
+function createMusic({ getConfig, baseDir, tempDir, findFfmpeg, axios, log = console, categories, foldersOf, now = () => Date.now() }) {
   const indexFile = path.join(baseDir, 'music-index.json');
   const coverDir = path.join(baseDir, 'music-covers');
-  const aacDir = path.join(baseDir, 'music-aac');
+  const aacDir = path.join(tempDir || baseDir, 'music-aac');   // temporary (Settings → Storage)
   let index = {};                                   // file -> { size, mtimeMs, track }
   try { index = JSON.parse(fs.readFileSync(indexFile, 'utf8')) || {}; } catch { index = {}; }
   let saveTimer = null;

@@ -38,7 +38,7 @@ function createCloud({ getConfig, dataDir, protect, unprotect, fetchImpl, log = 
   let identity = load();          // { cloudUrl, id, secret, name, expiresAt }
   let state = 'off';              // off | connecting | ok | offline | error
   let lastError = '';
-  let timer = null, failures = 0, running = null, stopped = false;
+  let timer = null, failures = 0, running = null, stopped = false, generation = 0, controller = null;
 
   function load() {
     try {
@@ -65,35 +65,54 @@ function createCloud({ getConfig, dataDir, protect, unprotect, fetchImpl, log = 
   const cloudUrl = () => cleanCloudUrl((getConfig() || {}).cloudUrl);
   const wantedName = () => cleanName((getConfig() || {}).installName);
 
-  async function call(method, route, body, auth) {
+  // Every request belongs to one configuration generation and one exact Cloud base URL.
+  let observedUrl = cloudUrl(), completedGeneration = -1;
+  function observeUrl() {
+    const target = cloudUrl();
+    if (target !== observedUrl) {
+      observedUrl = target;
+      generation++;
+      failures = 0;
+      if (controller) controller.abort();
+    }
+    return target;
+  }
+  const current = (target, version) => !stopped && target === cloudUrl() && version === generation;
+  const activeIdentity = () => !stopped && cloudUrl() && identity && identity.cloudUrl === cloudUrl() ? identity : null;
+
+  async function call(target, version, method, route, body, credentials = null) {
+    if (!current(target, version) || (credentials && credentials.cloudUrl !== target)) throw new Error('Cloud configuration changed');
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (auth) { headers['X-Strom-Installation'] = identity.id; headers.Authorization = `Bearer ${identity.secret}`; }
+    if (credentials) { headers['X-Strom-Installation'] = credentials.id; headers.Authorization = `Bearer ${credentials.secret}`; }
     const ctl = new AbortController();
+    controller = ctl;
     const t = setTimeout(() => ctl.abort(), 15000);
     try {
-      const r = await doFetch(cloudUrl() + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal });
+      const r = await doFetch(target + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal, redirect: 'error' });
       let j = {};
       try { j = await r.json(); } catch { /* not json */ }
       return { status: r.status, body: j };
-    } finally { clearTimeout(t); }
+    } finally { clearTimeout(t); if (controller === ctl) controller = null; }
   }
 
-  async function register() {
-    const r = await call('POST', '/install/register', { name: wantedName() });
+  async function register(target, version) {
+    const r = await call(target, version, 'POST', '/install/register', { name: wantedName() });
+    if (!current(target, version)) return;
     if (r.status !== 201 || !r.body.id || !r.body.secret) throw Object.assign(new Error(r.body.message || `registration failed (${r.status})`), { status: r.status });
-    identity = { cloudUrl: cloudUrl(), id: r.body.id, secret: r.body.secret, name: r.body.name, expiresAt: r.body.expiresAt };
+    identity = { cloudUrl: target, id: r.body.id, secret: r.body.secret, name: r.body.name, expiresAt: r.body.expiresAt };
     save();
     log.log(`[Strøm cloud] registered as ${identity.id}`);
   }
 
-  async function heartbeat() {
-    const r = await call('POST', '/install/heartbeat', { name: wantedName() }, true);
+  async function heartbeat(target, version) {
+    const credentials = identity;
+    const r = await call(target, version, 'POST', '/install/heartbeat', { name: wantedName() }, credentials);
+    if (!current(target, version)) return;
     if (r.status === 401) {
-      // expired or unknown (for example a new cloud database): start over with a new installation ID
-      log.warn(`[Strøm cloud] ${identity.id} is ${r.body.error === 'expired' ? 'expired' : 'not known'}; registering again`);
+      log.warn(`[Strøm cloud] ${credentials.id} is ${r.body.error === 'expired' ? 'expired' : 'not known'}; registering again`);
       identity = null; save();
-      await register();
+      await register(target, version);
       return;
     }
     if (r.status !== 200) throw Object.assign(new Error(r.body.message || `heartbeat failed (${r.status})`), { status: r.status });
@@ -108,43 +127,67 @@ function createCloud({ getConfig, dataDir, protect, unprotect, fetchImpl, log = 
     if (timer && timer.unref) timer.unref();
   }
 
-  /** Register if needed, then heartbeat. Safe to call any time (one run at a time). */
+  /** Register if needed, then heartbeat. Settings changes during a request get a fresh run. */
   function sync() {
+    observeUrl();
     if (running) return running;
-    running = (async () => {
-      if (!cloudUrl()) { state = 'off'; lastError = ''; if (timer) timers.clearTimeout(timer); timer = null; return; }
-      if (identity && identity.cloudUrl !== cloudUrl()) { identity = null; save(); } // another cloud: new identity there
-      state = state === 'ok' ? 'ok' : 'connecting';
-      try {
-        if (!identity) await register();
-        else await heartbeat();
-        state = 'ok'; lastError = ''; failures = 0;
-        schedule(HEARTBEAT_MS);
-      } catch (e) {
-        const network = !e.status;
-        state = network ? 'offline' : 'error';
-        lastError = network ? 'Strøm cloud could not be reached.' : e.message;
-        log.warn('[Strøm cloud]', lastError);
-        schedule(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] * (e.status === 429 ? 2 : 1));
-        failures = Math.min(failures + 1, RETRY_MS.length);
+    running = Promise.resolve().then(async () => {
+      while (!stopped) {
+        const target = observeUrl(), version = generation;
+        if (timer) timers.clearTimeout(timer); timer = null;
+        if (!target) { state = 'off'; lastError = ''; completedGeneration = version; return; }
+        if (identity && identity.cloudUrl !== target) { identity = null; save(); }
+        state = state === 'ok' && identity ? 'ok' : 'connecting';
+        try {
+          if (!identity) await register(target, version);
+          else await heartbeat(target, version);
+          if (!current(target, version)) continue;
+          state = 'ok'; lastError = ''; failures = 0;
+          schedule(HEARTBEAT_MS);
+        } catch (e) {
+          if (!current(target, version)) continue;
+          const network = !e.status;
+          state = network ? 'offline' : 'error';
+          lastError = network ? 'Strøm cloud could not be reached.' : e.message;
+          log.warn('[Strøm cloud]', lastError);
+          schedule(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] * (e.status === 429 ? 2 : 1));
+          failures = Math.min(failures + 1, RETRY_MS.length);
+        }
+        completedGeneration = version;
+        return;
       }
-    })().finally(() => { running = null; });
+    }).finally(() => { running = null; });
     return running;
   }
 
   return {
     start: () => { stopped = false; return sync(); },
-    stop: () => { stopped = true; if (timer) timers.clearTimeout(timer); timer = null; },
+    stop: () => { stopped = true; generation++; if (controller) controller.abort(); if (timer) timers.clearTimeout(timer); timer = null; state = 'off'; lastError = ''; },
     /** after the settings were saved */
-    reconfigure: () => { failures = 0; return sync(); },
-    /** for the settings page – never contains the secret key */
-    status: () => ({
-      enabled: !!cloudUrl(), state, error: lastError,
-      id: identity ? identity.id : '', name: identity ? identity.name : wantedName(), expiresAt: identity ? identity.expiresAt : 0,
-      keyProtected: !!protect,
-    }),
-    /** headers for later steps (invitations, shares); null when not registered */
-    authHeaders: () => (identity ? { 'X-Strom-Installation': identity.id, Authorization: `Bearer ${identity.secret}` } : null),
+    reconfigure: () => {
+      failures = 0;
+      const previous = generation;
+      observeUrl();
+      // Also cover a configuration change in the final promise turn of an older run.
+      if (running && generation !== previous) return running.then(() => {
+        if (!stopped && completedGeneration !== generation) return sync();
+      });
+      return sync();
+    },
+    /** for the settings page – never contains the secret key or another Cloud's ID */
+    status: () => {
+      const enabled = !!cloudUrl(), active = activeIdentity();
+      return {
+        enabled, state: !enabled || stopped ? 'off' : cloudUrl() !== observedUrl || (identity && !active) ? 'connecting' : state, error: enabled && !stopped && cloudUrl() === observedUrl && (!identity || active) ? lastError : '',
+        id: active ? active.id : '', name: active ? active.name : wantedName(), expiresAt: active ? active.expiresAt : 0,
+        keyProtected: !!protect,
+      };
+    },
+    /** headers only for the currently configured Cloud (never when stopped or disabled) */
+    authHeaders: () => {
+      const active = activeIdentity();
+      return active ? { 'X-Strom-Installation': active.id, Authorization: `Bearer ${active.secret}` } : null;
+    },
   };
 }
 

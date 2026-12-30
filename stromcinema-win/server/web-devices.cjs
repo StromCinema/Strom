@@ -37,7 +37,7 @@ const fingerprintOf = (sdp) => { const m = /a=fingerprint:sha-256 ([0-9A-F:]{95}
 
 const cleanText = (s, max) => String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 
-function createWebDevices({ getConfig, saveConfig, notify = () => {}, log = console, now = () => Date.now() }) {
+function createWebDevices({ getConfig, saveConfig, notify = () => {}, onNewRequest = () => {}, log = console, now = () => Date.now() }) {
   const pending = new Map();   // deviceId -> { deviceId, publicKey, name, code, from, session, at }
   const seenSessions = new Map(); // session -> time (an offer cannot be replayed)
 
@@ -64,6 +64,7 @@ function createWebDevices({ getConfig, saveConfig, notify = () => {}, log = cons
     pending.set(deviceId, req);
     log.log(`[Strøm Web] pair request from "${req.name}" (code ${code})`);
     if (isNew) try { notify('Strøm Web wants access', `${req.name} wants to use your library. Code ${code}. Open Strøm settings to approve or deny.`); } catch { /* no notifications */ }
+    if (isNew) try { onNewRequest({ name: req.name, code }); } catch { /* the phone is told on a best-effort basis */ }
     answer({ ok: false, waiting: true });
   }
 
@@ -88,7 +89,7 @@ function createWebDevices({ getConfig, saveConfig, notify = () => {}, log = cons
     prune();
     const d = devices().find((x) => x.id === deviceId);
     if (!d) return false;
-    if (on) d.approver = true; else delete d.approver;
+    if (on) d.approver = true; else { delete d.approver; delete d.push; }   // notifications only go to approvers
     saveConfig();
     log.log(`[Strøm Web] "${d.name}" ${on ? 'can now approve other browsers' : 'can no longer approve other browsers'}`);
     return true;
@@ -143,8 +144,21 @@ function createWebDevices({ getConfig, saveConfig, notify = () => {}, log = cons
     if (d.lastSeen - prev > 60 * 60_000) saveConfig();
   }
 
+  /** push notifications for an approver's phone (web-push.cjs): store its subscription, or forget it (null) */
+  function setPush(deviceId, sub) {
+    const d = devices().find((x) => x.id === deviceId && x.approver === true);
+    if (!d) return false;
+    if (sub) d.push = { ...sub, at: now() }; else delete d.push;
+    saveConfig();
+    log.log(`[Strøm Web] notifications ${sub ? 'turned on' : 'turned off'} for "${d.name}"`);
+    return true;
+  }
+
   return {
-    onPairRequest, approve, deny, remove, verifyOffer, touch, setApprover,
+    onPairRequest, approve, deny, remove, verifyOffer, touch, setApprover, setPush,
+    /** the phones to notify: approvers with a subscription */
+    pushTargets: () => devices().filter((d) => d.approver === true && d.push && d.push.endpoint).map((d) => ({ id: d.id, name: d.name, sub: d.push })),
+    hasPush: (deviceId) => devices().some((d) => d.id === deviceId && d.approver === true && !!(d.push && d.push.endpoint)),
     /** is this browser (still) approved? checked on every request, so removing a browser (or "For tonight" running out) stops it at once */
     isApproved: (deviceId) => devices().some((d) => d.id === deviceId),
     /** may this approved browser answer pair requests? (the owner's own phone, marked on this PC) */
@@ -155,7 +169,7 @@ function createWebDevices({ getConfig, saveConfig, notify = () => {}, log = cons
     /** for the settings page: never the keys */
     list: () => { prune(); return {
       pending: [...pending.values()].map((p) => ({ id: p.deviceId, name: p.name, code: p.code, at: p.at })),
-      approved: devices().map((d) => ({ id: d.id, name: d.name, addedAt: d.addedAt, lastSeen: d.lastSeen || 0, approver: d.approver === true, expiresAt: d.expiresAt || 0 })),
+      approved: devices().map((d) => ({ id: d.id, name: d.name, addedAt: d.addedAt, lastSeen: d.lastSeen || 0, approver: d.approver === true, notifications: !!(d.approver && d.push && d.push.endpoint), expiresAt: d.expiresAt || 0 })),
     }; },
     /** W2: the stored public key of an approved browser, or null */
     publicKeyOf: (deviceId) => { const d = devices().find((x) => x.id === deviceId); return d ? d.publicKey : null; },

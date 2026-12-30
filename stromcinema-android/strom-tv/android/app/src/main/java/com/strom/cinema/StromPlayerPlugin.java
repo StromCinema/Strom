@@ -68,6 +68,7 @@ public class StromPlayerPlugin extends Plugin {
         intent.putExtra("subEmbCount",     call.getInt("subEmbCount", 0));
         intent.putExtra("preferredAudio",    call.getString("preferredAudio", ""));
         intent.putExtra("preferredSubtitle", call.getString("preferredSubtitle", ""));
+        intent.putExtra("refreshRate",       call.getString("refreshRate", "off"));   // "Match the TV to the film"
 
         // Resolves the original JS promise from handlePlayerResult() when PlayerActivity finishes.
         startActivityForResult(call, intent, "handlePlayerResult");

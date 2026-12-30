@@ -84,5 +84,5 @@ test('with FFmpeg: a real library gets Direct, Sound converted and Picture conve
     const api2 = require('../server/tv-api.cjs')(app2, { getConfig: () => ({ libraryPaths: [media], trickplay: 'off' }), saveConfig() {}, baseDir: dir, axios: { get: async () => { throw new Error('offline'); } } });
     const codecs = Object.fromEntries(api2.library('').movies.map((m) => [m.title, m.audioCodec]));
     assert.deepEqual(codecs, { Easy: 'AAC', Boot: 'Dolby Digital', Heavy: 'Dolby Digital' });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

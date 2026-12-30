@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeHost, ping, scanSubnet } from './api.js';
-import { discoverServer, getLocalIp, saveServer } from './native.lg.js';
+import { discoverServer, getLocalIp, saveServer, isDesktop } from './native.lg.js';
+import { DEMO_HOST } from './demo.js';
 import { useInput } from './input.js';
 import { dlog } from './debug.js';
 
@@ -75,15 +76,18 @@ export default function Gate({ loadSaved, onConnected, onExit }) {
 
   const openManual = (prefill = '') => { cancel(); setText(prefill.replace(/:5000$/, '')); setPad({ r: 3, c: 2 }); setMessage(''); setMode('manual'); };
 
+  // the demo (demo.js): six open movies and a short clip of each, without a server – never saved as "your server"
+  const demo = { id: 'demo', text: 'Try the demo', run: () => { cancel(); onConnected(DEMO_HOST); } };
   const buttons = mode === 'failed'
     ? [
         ...(host ? [{ id: 'retry', text: 'Try again', run: () => tryHost(host) }] : []),
         { id: 'search', text: 'Search network', run: search },
         { id: 'manual', text: 'Enter address', run: () => openManual(host) },
+        ...(isDesktop ? [] : [demo]),   // the Windows app has the server built in
         { id: 'exit', text: 'Exit', run: onExit },
       ]
     : mode === 'connecting' || mode === 'searching'
-      ? [{ id: 'stop', text: 'Stop', run: () => { cancel(); setMessage(''); setMode('failed'); setFocus(0); } }]
+      ? [{ id: 'stop', text: 'Stop', run: () => { cancel(); setMessage(''); setMode('failed'); setFocus(0); } }, ...(isDesktop ? [] : [demo])]
       : [];
 
   const press = (key) => {
@@ -147,6 +151,7 @@ export default function Gate({ loadSaved, onConnected, onExit }) {
               <h1>Can’t find your server</h1>
               <p className="gate-note">{message}</p>
               <p className="gate-note dim">Make sure the Strøm server is running and that this TV is on the same network.</p>
+              <p className="gate-note dim">No server yet? Get Strøm for Windows, or choose Try the demo to look around first.</p>
             </>
           ) : (
             <>

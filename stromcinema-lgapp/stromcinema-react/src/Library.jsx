@@ -20,6 +20,7 @@ import { useInput, keyTime } from './input.js';
 import DebugLog from './DebugLog.jsx';
 import { dlog, setLogHost } from './debug.js';
 import { markPlaying, clearPlaying, saveLibCache, loadLibCache } from './session.js';
+import { isDemo, demoClipUrl, DEMO_CREDIT } from './demo.js';
 
 // Object.fromEntries does not exist in the TV's old Chromium 63
 const fromPairs = (pairs) => { const o = {}; pairs.forEach(([k, v]) => { o[k] = v; }); return o; };
@@ -29,10 +30,12 @@ const TONES = ['teal', 'gold', 'rose', 'blue', 'navy', 'amber', 'violet'];
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
-function ExitDialog({ onCancel, onChangeServer, onExit }) {
+function ExitDialog({ onCancel, onChangeServer, onExit, demo, onDemo, onLeaveDemo }) {
   const items = [
     { t: 'Cancel', run: onCancel },
-    { t: isDesktop ? 'Settings' : 'Change server', run: onChangeServer },
+    { t: isDesktop ? 'Settings' : demo ? 'Connect to my server' : 'Change server', run: onChangeServer },
+    // the Windows app has its server built in: the demo is opened and closed from here
+    ...(isDesktop && (demo ? onLeaveDemo : onDemo) ? [demo ? { t: 'Back to my library', run: onLeaveDemo } : { t: 'Try the demo', run: onDemo }] : []),
     { t: 'Exit app', run: onExit },
   ];
   const [f, setF] = useState(0);
@@ -100,7 +103,7 @@ const epLabel = (e) => `S${e.season}E${e.episode}`;
 const flatEpisodes = (show) => (show ? show.seasons.flatMap((s) => s.episodes) : []);
 const continueEpisode = (show) => { const all = flatEpisodes(show); return all.find((e) => e.id === show.continueId) || all[0]; };
 
-export default function Library({ host, onChangeServer, onLostServer, onExit }) {
+export default function Library({ host, onChangeServer, onLostServer, onExit, onDemo, onLeaveDemo }) {
   // the last library the server sent is kept on the device: the shelf shows at once after an app restart while the fresh list loads
   const [boot] = useState(() => { const c = loadLibCache(); return c && c.host === host ? c : null; });
   const [clockTime, setClockTime] = useState(() => new Date());
@@ -245,14 +248,17 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
   const selRef = useRef(null);
   useEffect(() => {
     if (!gridMode) return undefined;
+    // posters per row: a number chosen in View settings on this device (the gear) or on the server's setup page, else
+    // 'auto': posters about a fifth of the screen height wide, so a 16:9 screen gets about 8 and an ultrawide more
     const calc = () => {
       const el = gridRef.current; if (!el) return;
-      const n = Math.max(4, Math.min(10, Math.round(el.clientWidth / (0.115 * window.innerWidth))));   // ~8 posters across, whatever the screen size
+      const w = Number(settings.gridColumns);
+      const n = w >= 4 && w <= 20 ? Math.round(w) : Math.max(4, Math.min(20, Math.round(el.clientWidth / (0.215 * window.innerHeight))));
       setCols((c) => (c === n ? c : n));
     };
     calc(); window.addEventListener('resize', calc);
     return () => window.removeEventListener('resize', calc);
-  }, [gridMode, !!movies, category]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gridMode, !!movies, category, settings.gridColumns]);   // eslint-disable-line react-hooks/exhaustive-deps
   // scroll the grid in whole rows, so a row is never cut off under the tabs and the gap above the first visible row stays the same
   useEffect(() => {
     const wrap = gridRef.current, el = selRef.current;
@@ -342,7 +348,12 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
     try {
       const c = choices[target.id] || {};
       const trackOpts = { preferredAudio: settings.preferredAudio || 'any', preferredSubtitle: settings.preferredSubtitle || 'off' };
-      if (target.remote) await playRemote(target, fromStart, title, c, trackOpts);   // a friend's film (Share Your Library)
+      if (target.demoClip) {          // the demo (demo.js): a short clip inside the app, nothing kept on any server
+        markPlaying();
+        dlog('player', `start demo clip: ${title}`);
+        await playVideo({ url: demoClipUrl(target), title, startTimeMs: 0, movieId: '' });
+        clearPlaying();
+      } else if (target.remote) await playRemote(target, fromStart, title, c, trackOpts);   // a friend's film (Share Your Library)
       else {
       if (typeof c.a === 'number') trackOpts.audioIndex = c.a;
       if (c.s === 'off') trackOpts.subtitleOff = true;
@@ -413,6 +424,7 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
         url: playUrl, title,
         startTimeMs: fromStart ? 0 : target.resumeMs || 0,
         movieId: target.id, progressUrl: `${baseUrl(host)}/api/tv/progress`, ...trackOpts,
+        dolbyVision: settings.dolbyVision === 'off' ? 'off' : 'on',   // LG: Dolby Vision profile 5 / 8 (work in progress)
       });
       const pos = (res && res.positionMs) || 0, dur = (res && res.durationMs) || 0;
       clearPlaying();
@@ -681,7 +693,7 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
             <><h1>Loading library…</h1><div className="bar indeterminate"><i /></div></>
           )}
         </section>
-        {dialog && <ExitDialog onCancel={() => setDialog(false)} onChangeServer={onChangeServer} onExit={onExit} />}
+        {dialog && <ExitDialog onCancel={() => setDialog(false)} onChangeServer={onChangeServer} onExit={onExit} demo={isDemo(host)} onDemo={onDemo} onLeaveDemo={onLeaveDemo} />}
       </main>
     );
   }
@@ -699,14 +711,14 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
     else emptyMsg = ['Nothing shared yet', `${activeCat.name} has not shared any films or series with you yet.`];
   } else if (!items.length) {
     if (!payload) emptyMsg = isTv ? ['TV series are not available', 'The server is too old for TV series, or it did not answer. Install the newest tv-api.cjs and restart it.'] : [`${activeCat.name} is not available`, 'The server did not return this list. Press OK to try again.'];
-    else if (!payload.folders) emptyMsg = [`No folders in ${activeCat.name} yet`, isDesktop ? `Press Back, then choose Settings, to add a folder and put it in ${activeCat.name}.` : `Open http://${host}/setup on a computer, add a folder and put it in ${activeCat.name}.`];
+    else if (!payload.folders) emptyMsg = [`No folders in ${activeCat.name} yet`, isDesktop ? `Press Back, then choose Settings, to add a folder and put it in ${activeCat.name} – or Try the demo to look around first.` : `Open http://${host}/setup on a computer, add a folder and put it in ${activeCat.name}.`];
     else emptyMsg = [`Nothing found in ${activeCat.name}`, 'The folders on the server contain no video files yet. Press OK to scan again.'];
   }
 
   return (
     <main className="app" style={{ '--round': `${rounding}px`, '--speed': `${1 / (settings.speed || 0.65)}s`, ...cornerVars }}>
       <header className="topbar">
-        <div className="brand"><span className="brand-mark">S</span><span>STRØM</span></div>
+        <div className="brand"><span className="brand-mark">S</span><span>STRØM</span>{isDemo(host) && <span className="pill demo-pill">DEMO</span>}</div>
         <nav className="tabs" aria-label="Category">
           {cats.map((c) => {
             const here = activeCat.id === c.id, chips = here && c.type === 'share' && shareSections.length > 1;
@@ -731,6 +743,7 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
           </button>
         </div>
       </header>
+      {isDemo(host) && <p className="demo-credit">{DEMO_CREDIT} · Press Back → {isDesktop ? 'Back to my library' : 'Connect to my server'} to use your own films</p>}
 
       {isLive ? (
         <LiveTv payload={payload} active={z === 'shelf'} keysRef={liveKeys} canType={false} onTabs={() => setZone('tabs')} onLeave={leaveApp} onPlay={playLiveList} onFavorite={favoriteLive} onReload={() => load()} />
@@ -925,7 +938,7 @@ export default function Library({ host, onChangeServer, onLostServer, onExit }) 
           }} />
       )}
       {showOpen && <Episodes host={host} show={showOpen} poster={posterUrl(showOpen.poster)} busy={playing} onPlay={(ep, fromStart) => playEpisode(showOpen, ep, fromStart)} onClose={() => setEpisodesOf(null)} />}
-      {dialog && <ExitDialog onCancel={() => setDialog(false)} onChangeServer={onChangeServer} onExit={onExit} />}
+      {dialog && <ExitDialog onCancel={() => setDialog(false)} onChangeServer={onChangeServer} onExit={onExit} demo={isDemo(host)} onDemo={onDemo} onLeaveDemo={onLeaveDemo} />}
     </main>
   );
 }

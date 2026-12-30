@@ -18,6 +18,7 @@ const need = [
   ['vendor\\ffmpeg\\ffmpeg.exe', 'ffmpeg: run  powershell -ExecutionPolicy Bypass -File installer\\get-ffmpeg.ps1  – see vendor\\README.txt'],
 ];
 for (const [file, help] of need) if (!exists(path.join(root, file))) fail(file + ' is missing.\n        ' + help);
+if (!exists(path.join(root, 'vendor', 'ffmpeg', 'dovi_tool.exe'))) console.warn('[setup] note: vendor\\ffmpeg\\dovi_tool.exe is missing: Dolby Vision profile 7 films will play as HDR10 on LG (run installer\\get-ffmpeg.ps1 again).');
 if (!exists(path.join(root, 'vendor', 'ffmpeg', 'ffprobe.exe'))) console.warn('[setup] note: vendor\\ffmpeg\\ffprobe.exe is missing (only used as a fallback for reading audio / subtitle tracks).');
 
 // 3. Inno Setup's compiler

@@ -10,6 +10,7 @@
 // checked against what was shared), and – temporarily – installation IDs listed in config.p2pTestPeers.
 'use strict';
 const tunnel = require('./p2p-tunnel.cjs');
+const { cleanCloudUrl } = require('./cloud.cjs');
 
 const STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
 const ID_RE = /^SC-[0-9A-F]{8}$/;
@@ -85,31 +86,58 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
   let ws = null, wsState = 'off', wsError = '', retryMs = 2000, retryTimer = null, keepalive = null, stopped = true;
   const peers = new Map();          // installation ID -> { pc, role, state, lastUsed, ready: Promise, route }
   const pending = new Map();        // session -> { resolve, reject, timer }
-  let seq = 0;
+  let seq = 0, peerNamespace = '';
 
   // ─── signalling (the handshake goes through Strøm cloud) ───────────────────
   function wsUrl() {
     const st = cloud.status();
-    const base = String(getConfig().cloudUrl || '').replace(/\/+$/, '');
+    const base = cleanCloudUrl(getConfig().cloudUrl);
     if (!st.enabled || !st.id || !base) return '';
     return base.replace(/^http/, 'ws') + `/p2p/connect?id=${encodeURIComponent(st.id)}`;
   }
+  function disconnectSignal() {
+    const old = ws; ws = null;
+    stopKeepalive();
+    if (retryTimer) timers.clearTimeout(retryTimer); retryTimer = null;
+    wsState = 'off'; wsError = '';
+    if (old) try { old.close(); } catch { /* closed */ }
+  }
+  // Existing sessions belong to one Cloud and installation. Do not retain them across an address/ID change.
+  function invalidateCloud() {
+    const next = wsUrl();
+    if (peerNamespace && next !== peerNamespace) {
+      disconnectSignal();
+      for (const id of [...peers.keys()]) dropPeer(id);
+      for (const session of [...pending.keys()]) failSession(session, 'Strøm cloud configuration changed.');
+      peerNamespace = '';
+    }
+  }
   function connectSignal() {
-    if (stopped || ws || !NDC || !WS) return;
+    if (stopped) return;
+    invalidateCloud();
+    if (ws || !NDC || !WS) return;
     const url = wsUrl(), auth = cloud.authHeaders();
     if (!url || !auth) { wsState = 'off'; return; }
     wsState = 'connecting';
     try { ws = new WS(url); } catch (e) { wsState = 'offline'; wsError = 'Could not open the handshake connection: ' + e.message; log.warn('[Strøm P2P]', wsError); return retrySignal(); }
     const sock = ws;
-    sock.onopen = () => { log.log('[Strøm P2P] handshake connection open, logging in'); sock.send(JSON.stringify({ type: 'auth', secret: auth.Authorization.replace(/^Bearer /, '') })); };
+    peerNamespace = url;
+    const validSocket = () => !stopped && ws === sock && wsUrl() === url && cloud.authHeaders()?.Authorization === auth.Authorization;
+    sock.onopen = () => {
+      if (!validSocket()) { if (ws === sock) disconnectSignal(); return; }
+      log.log('[Strøm P2P] handshake connection open, logging in');
+      sock.send(JSON.stringify({ type: 'auth', secret: auth.Authorization.replace(/^Bearer /, '') }));
+    };
     sock.onmessage = (ev) => {
+      if (!validSocket()) return;
       let m; try { m = JSON.parse(String(ev.data)); } catch { return; }
       if (m.type === 'ready') { wsState = 'ready'; wsError = ''; retryMs = 2000; startKeepalive(sock); log.log(`[Strøm P2P] ready for direct connections as ${m.id}`); if (onReady) try { onReady(); } catch { /* fine */ } }
       else if (m.type === 'signal') onSignal(m.from, m.payload);
       else if (m.type === 'offline' || m.type === 'refused') { if (onUndelivered) try { onUndelivered(m.ref, m.type); } catch { /* fine */ } failSession(m.ref, m.type === 'offline' ? 'The other Strøm server is not online right now.' : 'Strøm cloud refused the request. Try again in a minute.'); }
     };
     sock.onclose = (ev) => {
-      if (ws === sock) ws = null;
+      if (ws !== sock) return;
+      ws = null;
       const why = `code ${ev && ev.code}${ev && ev.reason ? ', ' + ev.reason : ''}`;
       if (wsState === 'ready' || wsState === 'connecting') log.warn(`[Strøm P2P] handshake connection closed (${why}); trying again in ${Math.round(retryMs / 1000)} s`);
       if (!(ev && ev.code === 4001) && ev && ev.code !== 1000) wsError = `Handshake connection closed (${why}).`;
@@ -118,7 +146,7 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
       else if (wsState !== 'error') wsState = 'offline';
       retrySignal();
     };
-    sock.onerror = (ev) => { const m = (ev && (ev.message || (ev.error && ev.error.message))) || ''; if (m) { wsError = m; log.warn('[Strøm P2P] handshake connection error:', m); } };
+    sock.onerror = (ev) => { if (!validSocket()) return; const m = (ev && (ev.message || (ev.error && ev.error.message))) || ''; if (m) { wsError = m; log.warn('[Strøm P2P] handshake connection error:', m); } };
   }
   function retrySignal() {
     if (stopped || retryTimer) return;
@@ -133,6 +161,7 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
   }
   function stopKeepalive() { if (keepalive) timers.clearInterval(keepalive); keepalive = null; }
   function signal(to, payload) {
+    invalidateCloud();
     if (!ws || wsState !== 'ready') throw new Error('Not connected to Strøm cloud.');
     ws.send(JSON.stringify({ type: 'signal', to, ref: payload.session, payload }));
   }
@@ -266,6 +295,7 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
 
   // viewer side: connect to a friend's server (or reuse the connection we have)
   function connect(ownerId) {
+    invalidateCloud();
     const existing = peers.get(ownerId);
     if (existing && existing.role === 'viewer' && existing.ready) { existing.lastUsed = Date.now(); return existing.ready; }
     if (!NDC) return Promise.reject(new Error('Direct connections are not available (node-datachannel is missing).'));
@@ -334,13 +364,13 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
     stop() {
       stopped = true;
       if (retryTimer) timers.clearTimeout(retryTimer); retryTimer = null;
-      stopKeepalive(); timers.clearInterval(idleTimer);
-      if (ws) try { ws.close(); } catch { /* closed */ } ws = null;
+      disconnectSignal(); timers.clearInterval(idleTimer);
       for (const id of [...peers.keys()]) dropPeer(id);
       if (NDC && NDC.cleanup) try { NDC.cleanup(); } catch { /* fine */ }
     },
     /** after settings changed or the cloud identity changed */
-    reconfigure() { if (ws) try { ws.close(); } catch { /* closed */ } ws = null; retryMs = 2000; if (retryTimer) { timers.clearTimeout(retryTimer); retryTimer = null; } connectSignal(); },
+    invalidateCloud,
+    reconfigure() { invalidateCloud(); disconnectSignal(); retryMs = 2000; connectSignal(); },
     status: () => ({ available: !!NDC, signal: wsState, error: wsError, connections: { used: peers.size, max: connectionLimit(getConfig()) }, peers: [...peers].map(([id, p]) => ({ id, role: p.role, state: p.state, route: p.route || '' })), allowed: peersList(getConfig()) }),
     connect, fetchRemote, speedTest,
     /** send a handshake message (used to answer a browser's pair request) */

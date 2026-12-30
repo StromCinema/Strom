@@ -1,7 +1,7 @@
 {
   "name": "strom",
   "productName": "Strom",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Strøm – movie shelf with built-in server and mpv playback (Windows)",
   "main": "main.cjs",
   "private": true,
@@ -9,7 +9,9 @@
     "test": "node --test \"test/*.test.cjs\"",
     "start": "electron .",
     "pack:win": "electron-packager . Strom --platform=win32 --arch=x64 --icon=icon.ico --out=release --overwrite --asar --asar.unpack=\"**/*.node\" --ignore=\"^/release\" --ignore=\"^/vendor\" --ignore=\"^/installer\" && node finish.cjs",
-    "dist:win": "npm run pack:win && node installer/make-setup.cjs"
+    "dist:win": "npm run pack:win && node installer/make-setup.cjs",
+    "dist:store": "npm run pack:win && node installer/make-msix.cjs",
+    "dist:store-test": "npm run pack:win && node installer/make-msix.cjs --test"
   },
   "dependencies": {
     "axios": "^1.7.0",

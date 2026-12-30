@@ -33,7 +33,7 @@ async function run(cfg, { registered = true } = {}) {
   routes['get /api/tv/library']({ query: {} }, { json: (b) => { body = b; }, status() { return this; }, set() { return this; } });
   for (let i = 0; i < 50 && calls.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
   await new Promise((r) => setTimeout(r, 50));
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   return { calls, using: api.tmdbInfo(), library: body };
 }
 

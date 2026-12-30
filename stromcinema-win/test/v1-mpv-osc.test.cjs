@@ -124,5 +124,5 @@ test('mpv thumbnails: a sheet becomes raw BGRA at the screen\'s size; off on the
   await new Promise((r) => setTimeout(r, 100));
   off.stop();
   assert.equal(sent, false);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });

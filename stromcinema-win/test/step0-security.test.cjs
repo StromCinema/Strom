@@ -118,6 +118,6 @@ test('server: films by id, no file paths, no TMDB key, settings only on this PC'
     assert.equal(await hostStatus('evil.example.com'), 403, 'DNS rebinding host refused');
   } finally {
     await srv.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });

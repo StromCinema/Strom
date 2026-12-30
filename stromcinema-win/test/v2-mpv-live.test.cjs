@@ -102,7 +102,9 @@ test('without the script file mpv still plays (its own controls stay)', async ()
 
 test('a film is still played the old way (no Live TV code involved)', () => {
   const src = fs.readFileSync(path.join(__dirname, '../mpv.cjs'), 'utf8');
-  assert.match(src, /function play\(opts\) \{ return opts && opts\.live \? playLive\(opts\.live\) : playFilm\(opts\); \}/);
+  // films go through playFilmMatched ("Match the screen to the film") and then the same playFilm as before
+  assert.match(src, /function play\(opts\) \{ return opts && opts\.live \? playLive\(opts\.live\) : playFilmMatched\(opts \|\| \{\}\); \}/);
+  assert.match(src, /try \{ return await playFilm\(opts, extra\); \}/);
 });
 
 // ─── the script, run against a fake mpv under MuJS's rules (ES5 only) ───

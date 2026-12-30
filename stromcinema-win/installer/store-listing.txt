@@ -1,0 +1,90 @@
+STRØM – TEXTS FOR PARTNER CENTER (Microsoft Store)
+Copy each part into the field with the same name. English (United States) listing.
+==================================================================================
+
+PRODUCT NAME
+Strøm   (if it is taken: Strøm Cinema)
+
+SHORT DESCRIPTION  (max 1000 characters; shown at the top)
+Your own films and series on every TV at home. Strøm turns your Windows PC into a media server and shows your collection as Blu-ray cases on a shelf, made for the TV remote and the sofa. Free, with no account and no subscription.
+
+DESCRIPTION
+Strøm turns your Windows PC into a home media server for the films and series you already own.
+
+• A shelf for your collection – browse your films as cases in three layouts: Fan, Shelf and Grid. Choose how many posters fit on a row, so a big or ultrawide screen shows more at a time.
+• Every TV at home – apps for Android TV, Samsung and LG TVs find the server on your home network by themselves.
+• Plays almost anything – mpv on the PC, and the server converts video and sound on the fly when a TV cannot play a file. HDR10 and Dolby Vision where the TV supports it.
+• Covers and details – posters, years and genres from TMDB with your own free key, or your own posters.
+• Continue watching – every TV remembers where you stopped.
+• Share with friends – let a friend watch your library through a direct, encrypted connection between your PCs. You approve each friend.
+• Live TV from M3U playlists you add yourself.
+• Strøm Web – open your library in the browser on your phone.
+
+Strøm is free and has no ads. Your films stay on your PC: they are never uploaded anywhere.
+
+Strøm does not come with any films, channels or other content. Use it with media you have the right to watch.
+
+WHAT'S NEW IN THIS VERSION
+First version in the Microsoft Store.
+
+PRODUCT FEATURES  (one per line, max 20)
+Media server for your own films and series
+Fan, Shelf and Grid layouts
+Apps for Android TV, Samsung and LG TVs
+Plays with mpv; converts on the fly for TVs
+HDR10 and Dolby Vision
+Continue watching on every TV
+Share your library with friends you approve
+Live TV from M3U playlists you add yourself
+No account, no subscription, no ads
+
+SEARCH TERMS  (max 7)
+media server
+home cinema
+movie library
+TV app
+mpv
+Blu-ray shelf
+DLNA alternative
+
+CATEGORY
+Entertainment   (subcategory if offered: none needed)
+
+PRIVACY POLICY URL
+https://strom-cloud.stromweb.workers.dev/privacy/   (or your own domain later)
+
+WEBSITE
+https://strom-cloud.stromweb.workers.dev/
+
+SUPPORT CONTACT
+your e-mail address or the website
+
+COPYRIGHT
+© 2026 <your name>
+
+SYSTEM REQUIREMENTS – minimum
+Windows 10 version 1809 or later, 64-bit. A home network for the TV apps.
+
+AGE RATING (IARC questionnaire) – honest answers for Strøm:
+  Category: "All other app types"
+  Violence, fear, sex, language, drugs, gambling: No (the app has no content of its own)
+  Users can interact or share content with each other: Yes – friends can share libraries (users approve each friend)
+  Shares the user's location: No
+  Allows purchases: No
+  Unrestricted internet / web browser: No
+
+RESTRICTED CAPABILITY runFullTrust – "Why do you need it?"
+Strøm is a desktop media server (Electron). It reads the user's own video folders, runs a local web server that the
+user's TV apps connect to on the home network, and starts the bundled mpv player and ffmpeg as separate programs to
+play and convert video. This needs a full-trust desktop process.
+
+NOTES FOR CERTIFICATION  (Submission options → Notes for certification)
+Quickest test: press Esc (Back) on the shelf → "Try the demo": six open movies by the Blender Foundation (CC BY), and Play
+opens a 15-second clip in mpv; Esc → "Back to my library" leaves the demo. With your own files: Settings → Library → add any folder with a video file (for example
+a short .mp4), then click it on the shelf; it plays in mpv. The TV apps (Android TV, Samsung, LG) are separate and not
+needed to test the PC app. Live TV has no channels built in: Settings → Live TV → add an M3U playlist URL. The app has
+no account, no sign-in and no purchases.
+
+SCREENSHOTS  (1–10, PNG, 1920×1080 recommended)
+1. The shelf in Fan layout   2. Shelf   3. Grid   4. A film's details   5. Settings → Library   6. A TV app (optional)
+Use your own films/posters only where you are comfortable with it.

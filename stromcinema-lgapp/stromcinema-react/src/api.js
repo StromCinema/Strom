@@ -56,7 +56,7 @@ export async function fetchLibrary(host, { refresh = false, kind = 'movies', cat
   } catch {
     throw new LibraryError('The server did not answer.', 'offline');
   }
-  if (r.status === 404) throw new LibraryError('This server is too old for the TV app (it has no /api/tv/library). Copy tv-api.cjs next to plexus-server.cjs and restart the server.', 'old-server');
+  if (r.status === 404) throw new LibraryError('This server is too old for the TV app (it has no /api/tv/library). Update the Strøm Windows server.', 'old-server');
   if (!r.ok) throw new LibraryError(`The server answered with an error (${r.status}).`, 'error');
   return r.json();
 }

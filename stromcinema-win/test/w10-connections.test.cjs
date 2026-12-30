@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const { createWebDevices, deviceIdFor, offerMessage } = require('../server/web-devices.cjs');
 const { createP2P, portRange, connectionLimit } = require('../server/p2p.cjs');
-const { fakeNdc, fakeHub, fakeOwnerServer } = require('./p2p-fakes.cjs');
+const { fakeNdc, fakeHub, fakeOwnerServer, waitSignals } = require('./p2p-fakes.cjs');
 
 const quiet = { log() {}, warn() {} };
 const SERVER = 'SC-0000000B';
@@ -31,7 +31,6 @@ function browser() {
   const sign = (text) => crypto.sign('sha256', Buffer.from(text), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64');
   return { id: deviceIdFor(spki), spki, sign };
 }
-const settle = () => new Promise((r) => setTimeout(r, 30));
 const readAll = async (body) => { const parts = []; for await (const c of body) parts.push(c); return Buffer.concat(parts); };
 
 async function world(limit, n) {
@@ -53,8 +52,8 @@ async function world(limit, n) {
   const server = createP2P({ getConfig: () => cfg, cloud: { status: () => ({ enabled: true, id: SERVER }), authHeaders: () => ({ Authorization: 'Bearer x' }) }, getPort: () => owner.port, log: { log: (m) => logs.push(m), warn: (m) => logs.push(m) }, ndc, WebSocketImpl: hub.FakeWebSocket,
     webAuth: { verify: wd.verifyOffer, touch: wd.touch, isApproved: wd.isApproved } });
   server.start(); people.forEach((p) => p.start());
-  await settle();
   const stop = async () => { server.stop(); people.forEach((p) => p.stop()); await owner.close(); };
+  try { await waitSignals(server, ...people); } catch (e) { await stop(); throw e; }
   return { server, people, ndc, logs, stop };
 }
 

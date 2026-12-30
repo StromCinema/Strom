@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { playIntroSound } from './introSound.js';
+import { playIntroSound, INTRO_SOUND_MS } from './introSound.js';
 import { setInputBlock } from './input.js';
 
-const TOTAL = 3300;   // ms until the intro is gone (counted from the moment it starts moving)
+const TOTAL = INTRO_SOUND_MS;   // ms until the intro is gone (counted from the moment it starts moving), as long as the sound
 const FADE = 500;     // last part is a fade-out
 const FONT_WAIT = 400; // longest wait for the web fonts before the intro starts anyway
 
@@ -45,12 +45,7 @@ export default function Intro({ silent, onDone, onLeave }) {
   return (
     <div className={`intro ${go ? 'go' : ''} ${leaving ? 'leaving' : ''}`} onClick={finish} aria-hidden="true">
       <div className="intro-glow" />
-      <div className="intro-ring" /><div className="intro-ring r2" />
-      <div className="intro-stage">
-        <div className="intro-mark">S</div>
-        <div className="intro-word">{'STRØM'.split('').map((c, i) => <span key={i} style={{ '--i': i }}>{c}</span>)}<i className="intro-shine" /></div>
-        <div className="intro-sub">YOUR MOVIES · YOUR SHELF</div>
-      </div>
+      <div className="intro-word">STRØM</div>
     </div>
   );
 }

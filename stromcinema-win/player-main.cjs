@@ -5,6 +5,7 @@
 // Everything Electron is passed in (run({ electron, … })), so the tests can drive this file without Electron.
 'use strict';
 const path = require('path');
+const { isAllowedOrigin, guardNavigation } = require('./server/navigation.cjs');
 
 async function run({ electron, dataDir, appDir = __dirname, shellOpts = {}, createPlayer, findFfmpeg, browse, lanAddress, windowed = process.env.STROM_WINDOWED === '1', port = Number(process.env.STROM_PORT) || 5000 }) {
   const { app, BrowserWindow, ipcMain, dialog, shell: eShell } = electron;
@@ -27,18 +28,14 @@ async function run({ electron, dataDir, appDir = __dirname, shellOpts = {}, crea
   });
 
   // where the window may go: our own pages and the chosen server's shelf, nothing else
-  const allowed = (url) => {
-    const u = String(url || '');
-    const srv = shell.serverUrl();
-    return u.startsWith(shell.origin + '/') || u === shell.origin || (!!srv && (u === srv || u.startsWith(srv + '/')));
-  };
+  const allowed = (url) => isAllowedOrigin(url, [shell.origin, shell.serverUrl()]);
   function secure(w) {
     // links to the Strøm website (the privacy policy) open in the browser; nothing else opens a window
     w.webContents.setWindowOpenHandler(({ url } = {}) => {
       if (require('./server/cloud.cjs').isSiteUrl(url, shell.getConfig().cloudUrl)) eShell.openExternal(url);
       return { action: 'deny' };
     });
-    w.webContents.on('will-navigate', (e, url) => { if (!allowed(url)) e.preventDefault(); });
+    guardNavigation(w.webContents, allowed);
   }
   const prefs = { preload: path.join(appDir, 'preload.cjs'), contextIsolation: true, sandbox: true };
 

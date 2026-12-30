@@ -301,12 +301,24 @@ test('a Live TV tab is its own category type, left out of the TV apps until they
   assert.match(src, /c\.type !== 'music' && c\.type !== 'livetv'/);
 });
 
-test('the real country lists parse (only when they are on this machine)', { skip: !fs.existsSync('./test/fixtures/iptv/se.m3u') && 'no local copy of the lists' }, () => {
+const iptvTestDir = process.env.STROM_IPTV_TEST_DIR;
+const iptvTestCountries = ['se', 'no', 'us', 'uk', 'de'];
+
+test('the real country lists parse (when local fixtures are available)', {
+  skip: (!iptvTestDir || !iptvTestCountries.every(
+    c => fs.existsSync(path.join(iptvTestDir, `${c}.m3u`))
+  )) && 'no local copy of the lists'
+}, () => {
   let total = 0;
-  for (const c of ['se', 'no', 'us', 'uk', 'de']) {
-    const ch = live.parseM3u(fs.readFileSync(`./test/fixtures/iptv/${c}.m3u`, 'utf8'));
+  for (const c of iptvTestCountries) {
+    const ch = live.parseM3u(
+      fs.readFileSync(path.join(iptvTestDir, `${c}.m3u`), 'utf8')
+    );
     assert.ok(ch.length > 5, c);
-    for (const x of ch) { assert.ok(x.name && /^https?:/.test(x.url), x.name); assert.ok(!/[<>]/.test(x.name)); }
+    for (const x of ch) {
+      assert.ok(x.name && /^https?:/.test(x.url), x.name);
+      assert.ok(!/[<>]/.test(x.name));
+    }
     total += ch.length;
   }
   assert.ok(total > 500);
@@ -322,4 +334,15 @@ test('the apps ask for Live TV tabs with ?live=1 only; older apps never see them
 test('the TV apps get a relay address that does not end in .m3u8 (for channels that are not HLS)', () => {
   const srv = fs.readFileSync(path.join(__dirname, '../server/strom-server.cjs'), 'utf8');
   assert.match(srv, /app\.get\('\/api\/livetv\/proxy\/:id\/stream', liveProxy\)/);
+});
+
+test('IPTV proxy rejects private IPv6 aliases and keeps public mapped addresses usable', async () => {
+  for (const ip of ['0:0:0:0:0:0:0:1', '::ffff:7f00:1', '0:0:0:0:0:ffff:c0a8:101', '::ffff:a00:1', '::ffff:169.254.1.1', '::127.0.0.1', '64:ff9b::a00:1', '2002:c0a8:101::1', 'fe80::1%1']) {
+    assert.equal(live.isPrivateAddress(ip), true, ip);
+  }
+  for (const ip of ['::ffff:808:808', '::ffff:8.8.8.8', '2606:4700::1111']) {
+    assert.equal(live.isPrivateAddress(ip), false, ip);
+  }
+  // No network access: the proxy must reject the normalized literal before trying a connection.
+  await assert.rejects(live.httpGet('http://[::ffff:127.0.0.1]:1/'), /address not allowed/);
 });

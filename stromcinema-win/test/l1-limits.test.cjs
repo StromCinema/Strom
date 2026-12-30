@@ -117,5 +117,5 @@ test('with FFmpeg: when all live places are taken, a TV at home takes the place 
     assert.ok(live.get(home.sessionId));
     assert.equal(away.filter((s) => live.get(s.sessionId)).length, 2, 'one session from outside gave way');
     assert.equal(live.get(home.sessionId).away, undefined);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

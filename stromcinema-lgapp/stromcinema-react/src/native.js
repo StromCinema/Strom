@@ -72,3 +72,8 @@ export function exitApp() {
   if (desktop) { desktop.quit(); return; }
   App.exitApp().catch(() => {});
 }
+
+/** Demo (demo.js): the address of a demo clip inside the app (demo/ next to index.html). */
+export function demoVideoUrl(file) {
+  return new URL(`demo/${file}`, window.location.href).href;
+}

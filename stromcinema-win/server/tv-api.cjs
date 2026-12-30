@@ -43,6 +43,9 @@ const SETTINGS_DEFAULTS = Object.freeze({
   preferredSubtitle: 'off',  // 'off' or a 3-letter language code
   quality: 'smooth',  // 'smooth' (lighter 3D, best on TV hardware) | 'full' (all reflections)
   audioConvert: 'auto', // Android TV: convert TrueHD/DTS audio to Dolby Digital. 'auto' (only if the TV cannot play it) | 'on' | 'off'
+  refreshRate: 'off',   // Android TV: switch the TV's refresh rate to fit the film (23.976 fps -> 23.976 Hz). 'off' | 'switch'
+  dolbyVision: 'on',    // LG: send Dolby Vision profile 5 / 8 films as Dolby Vision (work in progress). 'on' | 'off'
+  gridColumns: 'auto',  // Layout Grid: posters per row, 'auto' (fits the screen) or 6 / 8 / … / 20; each device can choose its own (View settings)
   trickplay: 'on',    // seek preview thumbnails (needs ffmpeg): 'on' | 'off'
   trailers: 'auto',   // trailers (YouTube): 'auto' (play inside the app where the TV can) | 'youtube' (open the TV's YouTube app) | 'off' (hide the trailer button)
 });
@@ -176,7 +179,21 @@ module.exports = function mountTvApi(app, ctx) {
   const META_FILE = path.join(DATA_DIR, 'tv-metadata.json');
   const PROGRESS_FILE = path.join(DATA_DIR, 'tv-progress.json');
 
+  // your own posters (Settings → Posters): kept apart from the TMDB covers, so TMDB never replaces them
+  const CUSTOM_DIR = path.join(DATA_DIR, 'custom-posters');
   fs.mkdirSync(POSTER_DIR, { recursive: true });
+  fs.mkdirSync(CUSTOM_DIR, { recursive: true });
+  /** your own poster for a title: { file, v } (v changes with every new upload), or null */
+  function customPoster(id) {
+    const file = path.join(CUSTOM_DIR, `${id}.jpg`);
+    try { return { file, v: Math.round(fs.statSync(file).mtimeMs) }; } catch { return null; }
+  }
+  /** the poster address in the library: your own first (with ?c= so TVs fetch the new one), then TMDB's */
+  function posterUrl(id, matched, m) {
+    const own = customPoster(id);
+    if (own) return `/api/tv/poster/${id}?c=${own.v}`;
+    return matched && m && m.posterPath ? `/api/tv/poster/${id}` : '';
+  }
 
   const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
   const writeJson = (file, value) => { try { fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8'); } catch (e) { console.warn('[TV] could not write', path.basename(file), e.message); } };
@@ -205,6 +222,9 @@ module.exports = function mountTvApi(app, ctx) {
     if (raw.preferredSubtitle === 'off' || /^[a-z]{3}$/.test(raw.preferredSubtitle || '')) s.preferredSubtitle = raw.preferredSubtitle;
     if (raw.quality === 'smooth' || raw.quality === 'full') s.quality = raw.quality;
     if (['auto', 'on', 'off'].includes(raw.audioConvert)) s.audioConvert = raw.audioConvert;
+    if (raw.refreshRate === 'off' || raw.refreshRate === 'switch') s.refreshRate = raw.refreshRate;
+    if (raw.dolbyVision === 'on' || raw.dolbyVision === 'off') s.dolbyVision = raw.dolbyVision;
+    if (raw.gridColumns === 'auto' || [6, 8, 10, 12, 14, 16, 18, 20].includes(Number(raw.gridColumns))) s.gridColumns = raw.gridColumns === 'auto' ? 'auto' : Number(raw.gridColumns);
     if (raw.trickplay === 'on' || raw.trickplay === 'off') s.trickplay = raw.trickplay;
     if (['auto', 'youtube', 'off'].includes(raw.trailers)) s.trailers = raw.trailers;
     if (typeof raw.language === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(raw.language)) s.language = raw.language;
@@ -278,7 +298,7 @@ module.exports = function mountTvApi(app, ctx) {
     const src = tmdbSource();
     if (!src) throw Object.assign(new Error('no TMDB key and no Strøm cloud'), { response: { status: 401 } });
     if (src.kind === 'cloud') {
-      const res = await axios.get(`${src.url}/tmdb${pathname}`, { params, headers: { ...src.headers, accept: 'application/json' }, timeout: 15000 });
+      const res = await axios.get(`${src.url}/tmdb${pathname}`, { params, headers: { ...src.headers, accept: 'application/json' }, timeout: 15000, maxRedirects: 0 });
       return res.data;
     }
     const key = src.key;
@@ -428,7 +448,7 @@ module.exports = function mountTvApi(app, ctx) {
         overview: (matched && (m.fullOverview || m.overview)) || '', tagline: (matched && m.tagline) || '', director: (matched && m.director) || [], cast: (matched && m.cast) || [], rating: (matched && m.rating) || 0, trailer: (matched && m.trailer) || '',
         type: caseInfo(path.relative(it.file.root, it.file.full)).type,
         badge: caseInfo(path.relative(it.file.root, it.file.full)).badge,
-        poster: matched && m.posterPath ? `/api/tv/poster/${it.id}` : '',
+        poster: posterUrl(it.id, matched, m),
         stream: `/api/stream/${it.id}`,
         fileName: path.basename(it.file.full),
         audioCodec: audioOf(it.file.full),   // the TV apps show whether this TV needs the sound converted
@@ -508,7 +528,7 @@ module.exports = function mountTvApi(app, ctx) {
         genres: (matched && m.genres) || [],
         overview: (matched && (m.fullOverview || m.overview)) || '', tagline: (matched && m.tagline) || '', director: (matched && m.director) || [], cast: (matched && m.cast) || [], rating: (matched && m.rating) || 0, trailer: (matched && m.trailer) || '',
         type: ci.type, badge: ci.badge,
-        poster: matched && m.posterPath ? `/api/tv/poster/${it.id}` : '',
+        poster: posterUrl(it.id, matched, m),
         fileName: path.basename(path.dirname(eps[0].full)),
         addedAt: Math.max(...eps.map((e) => e.addedAt)),
         episodeCount: eps.length,
@@ -568,6 +588,8 @@ module.exports = function mountTvApi(app, ctx) {
   app.get('/api/tv/poster/:id', async (req, res) => {
     const id = String(req.params.id || '');
     if (!/^win-[0-9a-f]{24}$/.test(id)) return res.status(400).end();
+    const own = customPoster(id);
+    if (own) { res.set('Cache-Control', 'public, max-age=86400'); return res.type('jpeg').sendFile(own.file); }
     const file = path.join(POSTER_DIR, `${id}.jpg`);
     try {
       if (!fs.existsSync(file)) {
@@ -587,6 +609,58 @@ module.exports = function mountTvApi(app, ctx) {
       console.warn(`[TV] poster ${id} unavailable:`, e.message);
       if (!res.headersSent) res.status(502).end();
     }
+  });
+
+  // ─── your own posters (Settings → Posters, this PC only) ─────────────────────
+  // Every film and series, with its poster. Uploading one replaces the TMDB cover everywhere (TV apps, Strøm Web,
+  // friends) until it is removed again; TMDB never changes it. Pictures are made into a JPEG of at most 1000 px wide.
+  function allTitles() {
+    const out = [];
+    for (const c of cats()) {
+      if (c.type === 'movie') for (const m of buildLibrary(false, c.id).movies) out.push({ id: m.id, title: m.title, year: m.year, kind: 'movie', category: c.name, poster: m.poster });
+      else if (c.type === 'tv') for (const s of buildShows(false, c.id).shows) out.push({ id: s.id, title: s.title, year: s.year, kind: 'tv', category: c.name, poster: s.poster });
+    }
+    return out.map((t) => ({ ...t, custom: !!customPoster(t.id) })).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  }
+  const imageKind = (b) => (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : b.length > 12 && b.readUInt32BE(0) === 0x89504e47 ? 'png'
+    : b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : '');
+  app.get('/api/posters', pcOnly, (req, res) => res.json({ titles: allTitles() }));
+  app.post('/api/posters/:id', pcOnly, require('express').raw({ type: () => true, limit: '20mb' }), async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^win-[0-9a-f]{24}$/.test(id) || !allTitles().some((t) => t.id === id)) return res.status(404).json({ error: 'No such film or series.' });
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const kind = imageKind(body);
+    if (!kind) return res.status(400).json({ error: 'Choose a JPEG, PNG or WebP picture.' });
+    const upload = path.join(CUSTOM_DIR, `${id}.upload.${kind}`), tmp = path.join(CUSTOM_DIR, `${id}.new.jpg`), dest = path.join(CUSTOM_DIR, `${id}.jpg`);
+    try {
+      fs.writeFileSync(upload, body);
+      const ff = await liveTranscoder.findFfmpeg();
+      let made = false;
+      if (ff) {
+        made = await new Promise((resolve) => require('child_process').execFile(ff, ['-hide_banner', '-loglevel', 'error', '-y', '-i', upload,
+          '-vf', "scale='min(1000,iw)':-2", '-frames:v', '1', '-update', '1', '-q:v', '3', tmp], { windowsHide: true, timeout: 30000 }, (err) => resolve(!err && fs.existsSync(tmp))));
+      }
+      if (!made) {
+        if (kind !== 'jpeg') return res.status(400).json({ error: 'That picture could not be read (FFmpeg is needed for PNG and WebP).' });
+        fs.copyFileSync(upload, tmp);
+      }
+      fs.renameSync(tmp, dest);
+      console.log(`[TV] own poster saved for ${titleOf(id) || id}`);
+      const own = customPoster(id);
+      res.json({ ok: true, poster: `/api/tv/poster/${id}?c=${own ? own.v : Date.now()}` });
+    } catch (e) {
+      res.status(500).json({ error: `The poster could not be saved: ${e.message}` });
+    } finally {
+      try { fs.unlinkSync(upload); } catch {}
+      try { fs.unlinkSync(tmp); } catch {}
+    }
+  });
+  app.delete('/api/posters/:id', pcOnly, (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^win-[0-9a-f]{24}$/.test(id)) return res.status(400).end();
+    try { fs.unlinkSync(path.join(CUSTOM_DIR, `${id}.jpg`)); } catch { /* there was none */ }
+    const m = metadata[id];
+    res.json({ ok: true, poster: m && m.posterPath ? `/api/tv/poster/${id}` : '' });
   });
 
   // ─── audio / subtitle tracks ─────────────────────────────────────────────────
@@ -619,7 +693,9 @@ module.exports = function mountTvApi(app, ctx) {
 
   // ─── live audio-only transcoding (video packet-copy + HLS) ──────────────────
   // The old whole-film MKV conversion API is intentionally retired.
-  const liveTranscoder = require('./live-transcode.cjs')({ baseDir: ctx.baseDir, getConfig });
+  // temporary files (film pieces, thumbnails, subtitles) go to the folder chosen under Settings → Storage
+  const tempBase = ctx.tempDir || ctx.baseDir;
+  const liveTranscoder = require('./live-transcode.cjs')({ baseDir: tempBase, getConfig });
   process.once('exit', () => liveTranscoder.close());
   app.get('/api/tv/live/info', async (req, res) => res.json({ ffmpeg: !!(await liveTranscoder.findFfmpeg()), maxSessions: 3, mode: 'hls-audio-only' }));
   // Strøm Web (and later friends): copy the picture or convert it, following the owner's quality setting
@@ -646,13 +722,45 @@ module.exports = function mountTvApi(app, ctx) {
     const shared = q.shared;
     const plan = quality.decide(await quality.probeVideo(ff, file), q, { hevc }, { burn });
     if (shared && plan.video === 'encode') plan.why += ' · lower, the upload is shared';
-    if (plan.video === 'encode') {
-      const [enc, zscale] = await Promise.all([quality.detectEncoder(ff), quality.hasZscale(ff)]);
-      plan.encoder = enc; plan.zscale = zscale;
-      plan.why += ` · ${enc.name === 'libx264' ? 'processor' : enc.label}`;
-      if (plan.hdr && !zscale) plan.why += ' (colours may look pale: this FFmpeg cannot map HDR)';
-    }
+    if (plan.video === 'encode') await withEncoder(ff, plan);
     return plan;
+  }
+  /** picks the encoder and colour filters for a picture that is converted (and says which in plan.why) */
+  async function withEncoder(ff, plan) {
+    const [enc, zscale, placebo] = await Promise.all([quality.detectEncoder(ff), quality.hasZscale(ff), plan.dv5 ? quality.hasPlacebo(ff) : false]);
+    plan.encoder = enc; plan.zscale = zscale; plan.placebo = placebo;
+    plan.why += ` · ${enc.name === 'libx264' ? 'processor' : enc.label}`;
+    if (plan.dv5 && !placebo) plan.why += ' (colours may look wrong: Dolby Vision profile 5 needs a graphics card with Vulkan)';
+    else if (plan.hdr && !zscale && !plan.dv5) plan.why += ' (colours may look pale: this FFmpeg cannot map HDR)';
+    return plan;
+  }
+  // Our own TVs normally get the picture copied as it is (only the sound is converted). Two exceptions, asked for by the
+  // TV app (body.dv):
+  //  - 'lg':  an LG TV and a Dolby Vision profile 5 / 8 film: copied into pieces marked as Dolby Vision, so the TV turns
+  //           (profile 7, 4K Blu-ray: made into 8.1 while it plays, see dv-convert.cjs)
+  //           Dolby Vision on (Settings → TV apps → Dolby Vision on LG; work in progress). The LG app falls back to the
+  //           original file by itself if the TV cannot play it.
+  //  - 'sdr': a TV without Dolby Vision (Samsung) and a profile 5 film, which has no normal HDR picture inside and would
+  //           show green / purple colours: converted to normal colours (libplacebo on the graphics card).
+  // Returns the picture part for live-transcode.cjs, or null (copied as before).
+  async function tvVideo(file, dvMode) {
+    if (dvMode !== 'lg' && dvMode !== 'sdr') return null;
+    const ff = await liveTranscoder.findFfmpeg();
+    if (!ff) return null;
+    const probe = await quality.probeVideo(ff, file);
+    if (dvMode === 'lg') {
+      if (getSettings().dolbyVision === 'off') return null;
+      if (quality.dvCopyable(probe)) return quality.dvCopyVideo(probe);
+      // profile 7 → 8.1 with dovi_tool (without it the film plays as HDR10, as before)
+      if (quality.dvConvertible(probe) && await liveTranscoder.findDoviTool()) return quality.dvConvertVideo(probe);
+      return null;
+    }
+    if (probe.dovi !== 5) return null;
+    const enc = await quality.detectEncoder(ff);
+    // the processor cannot convert 4K in real time: 1080p then
+    const plan = await withEncoder(ff, quality.decide(probe, { bps: 0, height: enc.name === 'libx264' ? 1080 : 0 }, { hevc: false }));
+    return { args: quality.videoArgs(plan, plan.encoder, plan.zscale), inputArgs: quality.inputArgs(plan), map: quality.videoMap(plan), segment: plan.segment,
+      why: 'Dolby Vision profile 5 to normal colours · ' + plan.why, key: ['sdr', plan.height, plan.bps, plan.encoder.name, plan.placebo ? 'p' : 'z'].join('/') };
   }
   // Share Your Library: a friend's TV plays our films through their Strøm server. The picture follows Remote quality
   // (copied when it fits, else converted); the sound is Dolby Digital, as for our own TVs. Each session remembers which
@@ -665,7 +773,7 @@ module.exports = function mountTvApi(app, ctx) {
     if (plan.error) throw new Error(plan.error);
     // TVs play a copied picture (also HEVC) best in plain MPEG-TS pieces
     if (plan.video === 'copy') return { args: ['-c:v', 'copy'], segment: 'ts', key: 'copy', why: plan.why };
-    return { args: quality.videoArgs(plan, plan.encoder, plan.zscale), map: quality.videoMap(plan), segment: plan.segment, why: plan.why,
+    return { args: quality.videoArgs(plan, plan.encoder, plan.zscale), inputArgs: quality.inputArgs(plan), map: quality.videoMap(plan), segment: plan.segment, why: plan.why,
       key: ['friend', plan.video, plan.segment, plan.height, plan.bps, plan.encoder ? plan.encoder.name : '', plan.burn ? 's' + plan.burn.n : ''].join('/') };
   }
   function rememberFriendSession(status, entry) {
@@ -717,14 +825,15 @@ module.exports = function mountTvApi(app, ctx) {
         return res.status(202).json(status);
       }
       const profile = body.profile === 'browser' ? 'browser' : 'tv';
-      let video = null;
+      const dvMode = profile === 'tv' && (body.dv === 'lg' || body.dv === 'sdr') ? body.dv : '';
+      let video = dvMode ? await tvVideo(file, dvMode) : null;
       if (profile === 'browser') {
         const plan = await browserPlan(file, body.hevc === true, Number.isInteger(body.burnSub) ? body.burnSub : undefined, capOf(req));
         if (plan.error) return res.status(500).json({ state: 'error', error: plan.error });
-        video = { args: quality.videoArgs(plan, plan.encoder, plan.zscale), map: quality.videoMap(plan), segment: plan.segment, why: plan.why,
+        video = { args: quality.videoArgs(plan, plan.encoder, plan.zscale), inputArgs: quality.inputArgs(plan), map: quality.videoMap(plan), segment: plan.segment, why: plan.why,
           key: [plan.video, plan.segment, plan.height, plan.bps, plan.encoder ? plan.encoder.name : '', plan.burn ? 's' + plan.burn.n : ''].join('/') };
       }
-      const status = started(await liveTranscoder.start({ file, audioTrack: track, audioCodec: a.codec, startAt, channels: a.channels, replaceSessionId: body.replaceSessionId, profile, video, away: !!away }));
+      const status = started(await liveTranscoder.start({ file, audioTrack: track, audioCodec: a.codec, startAt, channels: a.channels, replaceSessionId: body.replaceSessionId, profile, video, away: !!away, dvMode }));
       res.status(202).json(status);
     } catch (e) { res.status(500).json({ state: 'error', error: e.message }); }
   });
@@ -756,12 +865,13 @@ module.exports = function mountTvApi(app, ctx) {
         rememberFriendSession(status, friend);
         return res.status(202).json(status);
       }
-      let video = null;
+      const dvMode = current.profile === 'tv' ? liveTranscoder.dvModeOf(old) : '';
+      let video = dvMode ? await tvVideo(file, dvMode) : null;
       if (current.profile === 'browser') {
         const plan = await browserPlan(file, session.hevc === true, undefined, capOf(req));
-        if (!plan.error) video = { args: quality.videoArgs(plan, plan.encoder, plan.zscale), segment: plan.segment, why: plan.why, key: [plan.video, plan.segment, plan.height, plan.bps, plan.encoder ? plan.encoder.name : ''].join('/') };
+        if (!plan.error) video = { args: quality.videoArgs(plan, plan.encoder, plan.zscale), inputArgs: quality.inputArgs(plan), segment: plan.segment, why: plan.why, key: [plan.video, plan.segment, plan.height, plan.bps, plan.encoder ? plan.encoder.name : ''].join('/') };
       }
-      const status = await liveTranscoder.start({ file, audioTrack: current.audioTrack, audioCodec: a.codec, startAt, channels: a.channels, replaceSessionId: old, profile: current.profile, video, away: !!current.away });
+      const status = await liveTranscoder.start({ file, audioTrack: current.audioTrack, audioCodec: a.codec, startAt, channels: a.channels, replaceSessionId: old, profile: current.profile, video, away: !!current.away, dvMode });
       if (ctx.activity) ctx.activity.renameSession(old, status.sessionId, status.video);
       res.status(202).json(status);
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -769,6 +879,11 @@ module.exports = function mountTvApi(app, ctx) {
   app.get('/api/tv/live/:sessionId/:asset', (req, res) => {
     const id = String(req.params.sessionId || ''), asset = String(req.params.asset || '');
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (asset === 'master.m3u8') {
+      const text = liveTranscoder.masterText(id);
+      if (text === null) return res.status(404).end();
+      return res.set('Content-Type', 'application/vnd.apple.mpegurl').send(text);
+    }
     if (asset === 'index.m3u8') {
       const text = liveTranscoder.playlistText(id);
       if (text === null) return res.status(404).end();
@@ -790,7 +905,7 @@ module.exports = function mountTvApi(app, ctx) {
   // GET /api/tv/embedded-sub/:id/:n[?from=s&dur=s]  – n = the `index` of an entry in `subs` from /api/tv/tracks/:id
   // (text subtitles only). Without ?from the first request for a big film can take minutes (ffmpeg reads the whole
   // file); the result is cached. With ?from only a few minutes are read, see embeddedsub.cjs.
-  const subExtractor = require('./embeddedsub.cjs')({ baseDir: ctx.baseDir, ffmpegPath: liveTranscoder.findFfmpeg });
+  const subExtractor = require('./embeddedsub.cjs')({ baseDir: tempBase, ffmpegPath: liveTranscoder.findFfmpeg });
   app.get('/api/tv/embedded-sub/:id/:n', async (req, res) => {
     const id = String(req.params.id || '');
     const file = fileById(id);
@@ -840,7 +955,7 @@ module.exports = function mountTvApi(app, ctx) {
   // ─── seek preview thumbnails (trick play) ────────────────────────────────────
   // JSON: { state, interval, tileW, tileH, cols, rows, count, sheets, ready, done }  – 202 while nothing is ready yet
   // JPG:  /api/tv/trickplay/:id/:n.jpg  – sheet n holds cols*rows tiles, left-to-right, top-to-bottom
-  const trickplay = require('./trickplay.cjs')({ baseDir: ctx.baseDir, ffmpegPath: liveTranscoder.findFfmpeg, getEnabled: () => getSettings().trickplay !== 'off' });
+  const trickplay = require('./trickplay.cjs')({ baseDir: tempBase, ffmpegPath: liveTranscoder.findFfmpeg, getEnabled: () => getSettings().trickplay !== 'off' });
   app.get('/api/tv/trickplay/:id', (req, res) => {
     const id = String(req.params.id || '');
     if (getSettings().trickplay === 'off') return res.status(404).json({ state: 'off' });   // previews switched off: the TV shows none
@@ -894,8 +1009,14 @@ module.exports = function mountTvApi(app, ctx) {
   app.get('/api/tv/settings', (req, res) => res.json(getSettings()));
   app.post('/api/tv/settings', pcOnly, (req, res) => {
     const cfg = getConfig();
-    cfg.tv = { ...(cfg.tv || {}), ...(req.body || {}) };
+    const before = getSettings();
+    const body = req.body || {};
+    cfg.tv = { ...(cfg.tv || {}), ...body };
     const clean = getSettings();
+    // a value that is not one of the choices keeps the old one (instead of falling back to the default)
+    for (const k of Object.keys(body)) {
+      if (k in SETTINGS_DEFAULTS && clean[k] === SETTINGS_DEFAULTS[k] && String(body[k]) !== String(SETTINGS_DEFAULTS[k])) clean[k] = before[k];
+    }
     cfg.tv = clean;
     saveConfig();
     res.json(clean);
@@ -1011,7 +1132,7 @@ module.exports = function mountTvApi(app, ctx) {
   const stopLibraryCheck = () => { if (checkTimer) timers.clearInterval(checkTimer); };
 
   return { parseReleaseName, searchAttempts, releaseNameFor, makeId, fileById, encoderInfo, tmdbInfo, library, shows, sessionPeer, progressOf, findFfmpeg: liveTranscoder.findFfmpeg, titleOf, stopLive: (sid, why) => liveTranscoder.stop(sid, why), isLive: (sid) => !!liveTranscoder.get(sid), deliveryOf,
-    checkLibrary, checkTick, libraryCheckStatus, stopLibraryCheck, LIBRARY_CHECK: Object.keys(CHECK_EVERY) };
+    checkLibrary, checkTick, libraryCheckStatus, stopLibraryCheck, LIBRARY_CHECK: Object.keys(CHECK_EVERY), liveSessionIds: () => liveTranscoder.activeIds() };
 };
 module.exports.parseReleaseName = parseReleaseName;
 module.exports.searchAttempts = searchAttempts;

@@ -3,13 +3,13 @@
 ; Built by:  npm run dist:win   (packages the app, then runs installer\make-setup.cjs, which calls this script)
 ; Needs:     release\Strom-win32-x64\   (from npm run pack:win)
 ;            vendor\mpv\mpv.exe         (+ the other files from the mpv download)
-;            vendor\ffmpeg\ffmpeg.exe   (+ ffprobe.exe, LICENSE)
+;            vendor\ffmpeg\ffmpeg.exe   (+ ffprobe.exe, dovi_tool.exe, licences)
 ; Result:    release\Strom-Setup-<version>.exe
 ;
 ; Installed layout (the app already looks here):
 ;   {app}\Strom.exe
 ;   {app}\mpv\mpv.exe
-;   {app}\ffmpeg\ffmpeg.exe, ffprobe.exe
+;   {app}\ffmpeg\ffmpeg.exe, ffprobe.exe, dovi_tool.exe
 ; Settings, library cache and covers stay in %APPDATA%\Strom and are kept on uninstall and update.
 
 #ifndef AppVersion

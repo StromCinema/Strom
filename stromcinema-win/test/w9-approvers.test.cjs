@@ -65,7 +65,7 @@ test('an old saved list without the new fields still works', () => {
   const { wd } = setup([{ id, name: 'Old', publicKey: k, addedAt: 1, lastSeen: 0 }]);
   assert.equal(wd.isApproved(id), true);
   assert.equal(wd.isApprover(id), false);
-  assert.deepEqual(wd.list().approved[0], { id, name: 'Old', addedAt: 1, lastSeen: 0, approver: false, expiresAt: 0 });
+  assert.deepEqual(wd.list().approved[0], { id, name: 'Old', addedAt: 1, lastSeen: 0, approver: false, notifications: false, expiresAt: 0 });
 });
 
 test('approver: only a browser the owner marked may answer, and the mark can be taken back', () => {
@@ -132,7 +132,11 @@ test('the tunnel lets only the two approval addresses through, and the server ch
   assert.match(fn, /WEB-/);
   assert.match(fn, /isApprover\(w\[1\]\)/);
   assert.match(fn, /id === me/, 'a browser cannot answer for itself');
-  assert.equal((fn.match(/status\(403\)/g) || []).length, 2, 'both routes refuse everyone else');
+  // every route here (the approvals, and the phone's notifications) refuses everyone but the approver phone
+  const routes = (fn.match(/app\.(get|post)\('/g) || []).length;
+  assert.ok(routes >= 6, `routes: ${routes}`);
+  assert.equal((fn.match(/status\(403\)/g) || []).length, routes, 'every route refuses everyone else');
+  assert.equal((fn.match(/approverOf\(req\)/g) || []).length, routes, 'each route asks who it is');
   // the PC-only routes keep their guard
   assert.match(srv, /app\.post\('\/api\/web\/devices\/:id\/:action', pcOnly/);
 });

@@ -5,7 +5,7 @@ import { useInput } from './input.js';
 import { BACKGROUND_PRESETS } from './theme.js';
 
 const KEY = 'strom_local';
-const FIELDS = ['pose', 'sort', 'quality', 'fit', 'background'];
+const FIELDS = ['pose', 'gridColumns', 'sort', 'quality', 'fit', 'background'];
 
 export function loadLocalPrefs() {
   try {
@@ -19,6 +19,7 @@ export function saveLocalPrefs(p) { try { localStorage.setItem(KEY, JSON.stringi
 
 const ROWS = [
   { key: 'pose', label: 'Layout', opts: [['fan', 'Fan'], ['shelf', 'Shelf'], ['grid', 'Grid (posters)']] },
+  { key: 'gridColumns', label: 'Grid: posters per row', opts: [['auto', 'Auto (fits the screen)'], ...[6, 8, 10, 12, 14, 16, 18, 20].map((n) => [String(n), String(n)])] },
   { key: 'sort', label: 'Sort', opts: [['title', 'Title'], ['added', 'Recently added']] },
   { key: 'quality', label: 'Animation', opts: [['smooth', 'Smooth'], ['full', 'Full']] },
   { key: 'fit', label: 'Cover fit', opts: [['fill', 'Fill'], ['fit', 'Fit'], ['stretch', 'Stretch']] },
@@ -29,7 +30,7 @@ export default function LocalSettings({ server, local, onChange, onReset, onClos
   const [row, setRow] = useState(0);
   const total = ROWS.length + 3;                       // + "shared libraries" + "debug log" + "use the server settings"
 
-  const labelOf = (r, v) => { const o = r.opts.find((x) => x[0] === v); return o ? o[1] : (v && /^#/.test(v) ? 'Custom' : String(v || '')); };
+  const labelOf = (r, v) => { const o = r.opts.find((x) => x[0] === String(v)); return o ? o[1] : (v && /^#/.test(v) ? 'Custom' : String(v || '')); };
   const step = (r, dir) => {
     const list = [undefined, ...r.opts.map((o) => o[0])];
     const i = Math.max(0, list.indexOf(local[r.key]));

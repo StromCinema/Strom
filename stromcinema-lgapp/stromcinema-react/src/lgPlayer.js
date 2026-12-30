@@ -1,6 +1,7 @@
 import { parseSubtitles } from './subtitleParser.js';
 import { startLive, stopLive, needsLiveAudio } from './liveHls.js';
 import { createSubChunks, mergeCues } from './subChunks.js';
+import { wantsDolbyVision, rememberDvFailure } from './dvLg.js';
 
 export function playLGVideo(options) {
   return new Promise((resolve, reject) => {
@@ -363,6 +364,12 @@ export function playLGVideo(options) {
       if (switchedToLive && fromServer) return fromServer;
       return Number.isFinite(video.duration) && video.duration > 0 ? video.duration : fromServer;
     };
+    // Dolby Vision (work in progress, see dvLg.js): dvActive while the TV plays a Dolby Vision stream from the server.
+    // If the TV fails on it (a video error, or no picture within DV_WAIT_MS) the film goes on from the same place as
+    // the original file (HDR10), and the film is remembered so it is not tried again on this TV.
+    let dvActive = false;
+    let dvWatch = null;
+    const DV_WAIT_MS = 25000;
     let restartingForSeek = false;
     let seekGuardTimer = null;
     let panelButtons = [];
@@ -665,16 +672,21 @@ export function playLGVideo(options) {
       if (!api) throw new Error('No server address found.');
       const wasPaused = options.initial ? false : video.paused;
       const token = ++liveToken;
+      // a seek or an audio change during Dolby Vision asks for Dolby Vision again
+      const dv = options.dv !== undefined ? options.dv : (dvActive ? 'lg' : undefined);
+      const waitText = dv === 'lg' ? 'Preparing Dolby Vision…' : options.initial ? 'Preparing Dolby Digital audio…' : 'Loading…';
       if (options.showProgress) { convertingTrack = track.index; renderProgress(track.label); }
-      else showStatus(options.initial ? 'Preparing Dolby Digital audio…' : 'Loading…');
+      else showStatus(waitText);
       const old = options.replaceSessionId || liveSessionId;
       const ready = await startLive({
-        base: api.base, id: playerOptions.movieId, audioTrack: track.index, startAt: position,
+        base: api.base, id: playerOptions.movieId, audioTrack: track.index, startAt: position, dv,
         cancelled: () => finished || token !== liveToken,
-        onWait: (ms) => { if (!options.showProgress && ms > 4000) showStatus(`Preparing Dolby Digital audio… ${Math.round(ms / 1000)} s`); },
+        onWait: (ms) => { if (!options.showProgress && ms > 4000) showStatus(`${waitText} ${Math.round(ms / 1000)} s`); },
       });
       if (finished || token !== liveToken) { stopLive(api.base, ready.sessionId, 'superseded'); throw new Error('cancelled'); }
-      console.log('LG live: session', ready.sessionId, 'film time of stream 0 =', ready.filmStart);
+      // the server makes Dolby Vision only when its setting is on and the film fits (profile 5 / 8); otherwise a normal stream
+      if (dv === 'lg') dvActive = !!ready.dv;
+      console.log('LG live: session', ready.sessionId, 'film time of stream 0 =', ready.filmStart, ready.dv ? `(Dolby Vision profile ${ready.dv})` : '');
       switchToLive(ready, track.index, position, wasPaused);
       // the old session keeps playing until the new one is ready (an audio change can still be cancelled meanwhile)
       if (old && old !== ready.sessionId) stopLive(api.base, old, 'replaced');
@@ -1489,6 +1501,7 @@ export function playLGVideo(options) {
 
     video.addEventListener('error', () => {
       if (finished) return;
+      if (dvActive) { dvFallback(`video error ${video.error && video.error.code}`); return; }
       finished = true;
 
       console.warn('LG video error', video.error && video.error.code, video.error && video.error.message);
@@ -1507,6 +1520,7 @@ export function playLGVideo(options) {
     });
 
     video.addEventListener('playing', () => {
+      if (dvWatch) { clearTimeout(dvWatch); dvWatch = null; console.log('LG: Dolby Vision stream is playing'); }
       if (!reportTimer) {
         reportTimer = setInterval(reportProgress, 10000);
       }
@@ -1517,30 +1531,22 @@ export function playLGVideo(options) {
     console.log('LG VIDEO URL:', options.url);
     console.log('LG VIDEO OPTIONS:', options);
 
-    const beginPlayback = async () => {
-      let needsAudioTranscode = false;
-      let selected = null;
+    // The normal way: the original file (the TV plays it itself), or a live stream when the TV cannot play the sound.
+    // startSec: where to begin (film time).
+    const playNormally = async (selected, startSec) => {
+      const needsAudioTranscode = !!selected && (!!options.forceLive || needsLiveAudio(selected.codec));
       try {
-        const tracksData = await loadServerTracks();
-        if (finished) return;
-        const audio = tracksData && Array.isArray(tracksData.audio) ? tracksData.audio : [];
-        selected = audio.find(t => t.index === defaultServerIndex(audio));
-        // a friend's film always comes as a live stream (their server converts it); there is no file to play
-        needsAudioTranscode = !!selected && (!!options.forceLive || needsLiveAudio(selected.codec));
         if (selected && needsAudioTranscode && apiAvailable()) {
-          await startLiveTranscode(selected, Math.max(0, Number(options.startTimeMs || 0) / 1000), { initial: true });
+          await startLiveTranscode(selected, startSec, { initial: true, dv: null });
         } else {
-          if (selected) {
-            currentServerAudio = selected.index;
-            video.addEventListener('loadedmetadata', () => {
-              try {
-                const resumeAt = Math.max(0, Number(options.startTimeMs || 0) / 1000);
-                if (resumeAt > 0) video.currentTime = resumeAt;
-                const tracks = video.audioTracks;
-                if (tracks && tracks.length) Array.from(tracks).forEach((item, index) => { item.enabled = index === selected.index; });
-              } catch (e) {}
-            }, { once: true });
-          }
+          if (selected) currentServerAudio = selected.index;
+          video.addEventListener('loadedmetadata', () => {
+            try {
+              if (startSec > 0) video.currentTime = startSec;
+              const tracks = video.audioTracks;
+              if (selected && tracks && tracks.length) Array.from(tracks).forEach((item, index) => { item.enabled = index === selected.index; });
+            } catch (e) {}
+          }, { once: true });
           video.src = options.url;
           video.play().catch(error => { if (!finished) reject(error); });
         }
@@ -1560,6 +1566,57 @@ export function playLGVideo(options) {
         video.src = options.url;
         video.play().catch(playError => { if (!finished) reject(playError); });
       }
+    };
+
+    let selectedAtStart = null;
+    // The TV could not play the Dolby Vision stream: same place, original file (HDR10), and remember the film.
+    const dvFallback = (reason) => {
+      if (!dvActive || finished) return;
+      console.warn('LG: Dolby Vision failed (' + reason + '), going back to HDR10');
+      dvActive = false;
+      if (dvWatch) { clearTimeout(dvWatch); dvWatch = null; }
+      rememberDvFailure(options.movieId);
+      const at = filmNow();
+      const track = (serverData && serverData.audio || []).find(x => x.index === currentServerAudio) || selectedAtStart;
+      stopLiveSession('dolby vision failed: ' + reason);
+      switchedToLive = false;
+      liveOffset = 0;
+      try { video.removeAttribute('src'); video.load(); } catch (e) { /* ignore */ }
+      showStatus('Dolby Vision did not work on this TV.\nPlaying the film in HDR10 instead…', 6000);
+      playNormally(track, at);
+    };
+
+    const beginPlayback = async () => {
+      let selected = null;
+      const startSec = Math.max(0, Number(options.startTimeMs || 0) / 1000);
+      let tracksData = null, info = null;
+      try { [tracksData, info] = await Promise.all([loadServerTracks(), options.forceLive ? null : loadMediaInfo()]); } catch (e) { /* none */ }
+      if (finished) return;
+      const audio = tracksData && Array.isArray(tracksData.audio) ? tracksData.audio : [];
+      selected = audio.find(t => t.index === defaultServerIndex(audio));
+      selectedAtStart = selected || null;
+      // Dolby Vision profile 5 / 8 (work in progress): ask the server for a Dolby Vision stream; the original file if it fails
+      if (selected && apiAvailable() && wantsDolbyVision({ setting: options.dolbyVision, info, movieId: options.movieId, forceLive: options.forceLive })) {
+        try {
+          dvActive = true;
+          await startLiveTranscode(selected, startSec, { initial: true, dv: 'lg' });
+          if (dvActive) {
+            dvWatch = setTimeout(() => { dvWatch = null; if (!finished && dvActive) dvFallback(`no picture after ${DV_WAIT_MS / 1000} s`); }, DV_WAIT_MS);
+            video.focus();
+            return;
+          }
+          // the server sent a normal stream (its setting is off, or the film did not fit): that plays as before
+          video.focus();
+          return;
+        } catch (error) {
+          dvActive = false;
+          if (finished || error.message === 'cancelled') return;
+          console.warn('LG: the server could not make a Dolby Vision stream:', error);
+          stopLiveSession('dolby vision start failed');
+          switchedToLive = false;
+        }
+      }
+      await playNormally(selected, startSec);
       video.focus();
     };
     const apiAvailable = () => !!getApi() && !!options.movieId;

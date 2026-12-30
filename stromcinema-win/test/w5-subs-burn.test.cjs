@@ -104,5 +104,5 @@ test('with FFmpeg: a picture subtitle is burned in and can be seen in the pictur
     const burned = await brightness(q.decide(probe, quality, {}, { burn: { n: 0 } }));
     assert.ok(plain < 3, `black picture without subtitle (${plain})`);
     assert.ok(burned > plain + 2, `the subtitle text shows in the picture (${plain} -> ${burned})`);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

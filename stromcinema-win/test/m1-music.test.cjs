@@ -168,5 +168,5 @@ test('with FFmpeg: a real library – tags, covers from the folder and from the 
     const again = createMusic({ getConfig: () => ({}), baseDir: dir, findFfmpeg: async () => 'ffmpeg', categories: () => [{ id: 'c-music', name: 'Music', type: 'music' }], foldersOf: () => [lib] });
     assert.equal(again.view('c-music').albums.length, 2);
     assert.equal(again._queue.length, 0);
-  } finally { music.stop(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { music.stop(); srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

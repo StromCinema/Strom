@@ -162,7 +162,10 @@ export function playVideo(opts) {
     try { host = new URL(opts.progressUrl).host; } catch (e) { /* no progress url */ }
 
     // live HLS session (see the header)
-    const liveWanted = typeof opts.liveAudio === 'number' && !!opts.movieId && !!opts.progressUrl;
+    let liveWanted = typeof opts.liveAudio === 'number' && !!opts.movieId && !!opts.progressUrl;
+    // Dolby Vision profile 5 has no normal HDR picture inside: Samsung TVs (no Dolby Vision) would show green / purple
+    // colours, so the server converts such a film to normal colours while it plays (dvMode 'sdr', see begin())
+    let dvMode = '';
     // a friend's film (Share Your Library): the live session runs on their server through ours (opts.apiBase); where you
     // stopped is still saved on your own server (opts.progressUrl)
     const apiBase = opts.apiBase || (opts.progressUrl ? String(opts.progressUrl).replace(/\/progress$/, '') : '');
@@ -513,7 +516,7 @@ export function playVideo(opts) {
       say('Loading…');
       try { av.stop(); } catch (e) { /* ignore */ }
       try { av.close(); } catch (e) { /* ignore */ }
-      startLive({ base: apiBase, id: opts.movieId, audioTrack: track, startAt: toMs / 1000, replaceSessionId: old && old.sessionId, cancelled: () => closed })
+      startLive({ base: apiBase, id: opts.movieId, audioTrack: track, startAt: toMs / 1000, replaceSessionId: old && old.sessionId, dv: dvMode || undefined, cancelled: () => closed })
         .then((next) => {
           if (closed) { stopLive(apiBase, next.sessionId, 'player closed while restarting'); return; }
           live = next; liveTrack = track; liveEdgeChecked = false;
@@ -988,19 +991,32 @@ export function playVideo(opts) {
         trickLoop(0);
       };
 
+      // Dolby Vision profile 5 (own films only): a live stream with the picture in normal colours
+      let info = null;
+      if (opts.movieId && apiBase && !opts.apiBase) {
+        info = await fetch(apiBase + '/mediainfo/' + encodeURIComponent(opts.movieId)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (closed) return;
+        const v = info && info.video;
+        if (v && v.dvProfile === 5 && /hevc/i.test(String(v.codec || '')) && opts.progressUrl) {
+          dvMode = 'sdr';
+          if (!liveWanted) { liveWanted = true; liveTrack = wantAudio !== null ? wantAudio : 0; }
+          log('Dolby Vision profile 5: the server converts the picture to normal colours');
+        }
+      }
       // live mode: the server makes the stream first (from the resume point)
       let streamUrl = opts.url;
       if (liveWanted) {
-        say(opts.apiBase ? 'Your friend\'s server is preparing the film…' : 'Preparing Dolby Digital sound…');
+        const waitText = opts.apiBase ? 'Your friend\'s server is preparing the film…' : dvMode ? 'Preparing the picture (Dolby Vision to normal colours)…' : 'Preparing Dolby Digital sound…';
+        say(waitText);
         try {
-          const info = await fetch(apiBase + '/mediainfo/' + encodeURIComponent(opts.movieId)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+          if (!info) info = await fetch(apiBase + '/mediainfo/' + encodeURIComponent(opts.movieId)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
           if (info && info.durationSec) filmDurMs = Math.round(info.durationSec * 1000);
           if (closed) return;
-          live = await startLive({ base: apiBase, id: opts.movieId, audioTrack: liveTrack, startAt: startMs / 1000, cancelled: () => closed,
-            onWait: (ms) => { if (ms > 4000) say('Preparing Dolby Digital sound… ' + Math.round(ms / 1000) + ' s'); } });
+          live = await startLive({ base: apiBase, id: opts.movieId, audioTrack: liveTrack, startAt: startMs / 1000, dv: dvMode || undefined, cancelled: () => closed,
+            onWait: (ms) => { if (ms > 4000) say(waitText.replace(/…$/, '… ') + Math.round(ms / 1000) + ' s'); } });
         } catch (e) {
           if (closed || (e && e.message === 'cancelled')) return;
-          fail('The server could not make the Dolby Digital stream:\n' + (e && e.message ? e.message : e));
+          fail('The server could not make the ' + (dvMode ? 'stream' : 'Dolby Digital stream') + ':\n' + (e && e.message ? e.message : e));
           return;
         }
         if (closed) { stopLive(apiBase, live.sessionId, 'player closed while starting'); live = null; return; }

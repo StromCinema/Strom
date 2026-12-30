@@ -17,8 +17,8 @@ const H264 = `  Duration: 01:50:00.00, start: 0.000000, bitrate: 9800 kb/s
   Stream #0:0: Video: h264 (High), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 23.98 fps`;
 
 test('reading a film: codec, 10 bit, HDR, Dolby Vision, size, bitrate', () => {
-  assert.deepEqual(q.parseProbe(HDR), { codec: 'hevc', bitDepth: 10, hdr: 'pq', width: 3840, height: 2160, bitrate: 58210000, dovi: 8 });
-  assert.deepEqual(q.parseProbe(H264), { codec: 'h264', bitDepth: 8, hdr: '', width: 1920, height: 1080, bitrate: 9800000, dovi: 0 });
+  assert.deepEqual(q.parseProbe(HDR), { codec: 'hevc', bitDepth: 10, hdr: 'pq', width: 3840, height: 2160, bitrate: 58210000, dovi: 8, doviLevel: 6, fps: 23.98 });
+  assert.deepEqual(q.parseProbe(H264), { codec: 'h264', bitDepth: 8, hdr: '', width: 1920, height: 1080, bitrate: 9800000, dovi: 0, fps: 23.98 });
 });
 
 test('quality setting: presets, custom, recommended default', () => {
@@ -78,7 +78,8 @@ test('with FFmpeg: 1080p→720p H.264, HDR HEVC→normal colours, HEVC copied as
   const h264 = make('h264.mkv', ['-c:v', 'libx264', '-b:v', '12M', '-g', '25']);
   const hdr = make('hdr.mkv', ['-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-g', '25', '-x265-params', 'colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error']);
   const encoder = await q.detectEncoder('ffmpeg');
-  assert.equal(encoder.name, 'libx264', 'no graphics card here: the processor is used (listed GPU encoders are tried, not trusted)');
+  // the processor without a graphics card; with one (e.g. NVIDIA on a Windows PC) its encoder, after a real test run
+  assert.ok(q.ENCODERS.some((e) => e.name === encoder.name) || encoder.name === 'libx264', encoder.name);
   const zscale = await q.hasZscale('ffmpeg');
   const live = require('../server/live-transcode.cjs')({ baseDir: dir, getConfig: () => ({}), log: () => {} });
   const run = async (file, quality, client) => {
@@ -116,5 +117,5 @@ test('with FFmpeg: 1080p→720p H.264, HDR HEVC→normal colours, HEVC copied as
     assert.deepEqual([vc.codec_name, vc.codec_tag_string], ['hevc', 'hvc1'], 'HEVC untouched, tagged for browsers');
     assert.match(live.playlistText(c.st.sessionId), /init\.mp4/);
     live.stop(c.st.sessionId);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

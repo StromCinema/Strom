@@ -12,4 +12,5 @@ contextBridge.exposeInMainWorld('stromDesktop', {
   welcomeDone: (mode) => ipcRenderer.send('strom-welcome-done', mode),
   closeWelcome: () => ipcRenderer.send('strom-welcome-close'),
   openWebIntro: () => ipcRenderer.send('strom-web-intro'),
+  // Grid layout: posters per row chosen for this PC ('auto' or a number)
 });

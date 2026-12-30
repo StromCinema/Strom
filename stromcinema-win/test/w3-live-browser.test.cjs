@@ -35,7 +35,7 @@ test('browser profile: AAC stereo sound, copied picture; the TV profile stays AC
     assert.equal(web.audioMode, 'aac');
     const tv = await probe('tv');
     assert.equal(tv.a.codec_name, 'ac3', 'TV apps unchanged');
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
 test('tunnel: live start (POST with body) and stop (DELETE) reach the server; other methods are refused', async () => {

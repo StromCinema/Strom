@@ -9,7 +9,8 @@ const CATS = [{ id: 'movies', name: 'Movies' }, { id: 'tv', name: 'TV series' },
 /** two (or more) servers and a fake Strøm cloud that sets `from` and can be told a server is offline */
 function world() {
   const servers = {}, offline = new Set();
-  let clock = 1_000_000;
+  let clock = 1_000_000, queued = 0;
+  const dispatch = (fn) => { queued++; setImmediate(() => { try { fn(); } finally { queued--; } }); };
   function server(id, name) {
     const config = {}, notes = [];
     const me = {
@@ -19,15 +20,15 @@ function world() {
         notify: (title, body) => notes.push({ title, body }), log: { log() {}, warn() {} }, now: () => clock,
         timers: { setInterval: () => 0, clearInterval() {} },
         send: (to, payload) => {
-          if (offline.has(to) || !servers[to]) { setImmediate(() => me.shares.onUndelivered(payload.session)); return; }
-          setImmediate(() => servers[to].shares.onMessage(id, JSON.parse(JSON.stringify(payload))));
+          if (offline.has(to) || !servers[to]) { dispatch(() => me.shares.onUndelivered(payload.session)); return; }
+          dispatch(() => servers[to].shares.onMessage(id, JSON.parse(JSON.stringify(payload))));
         },
       }),
     };
     servers[id] = me;
     return me;
   }
-  return { server, offline, tick: (ms) => { clock += ms; }, settle: () => new Promise((r) => setTimeout(r, 10)) };
+  return { server, offline, tick: (ms) => { clock += ms; }, settle: async () => { const end = Date.now() + 5000; while (queued) { assert.ok(Date.now() < end, "mock signal queue did not drain"); await new Promise(setImmediate); } } };
 }
 
 test('codes are read the way people type them', () => {

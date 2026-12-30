@@ -1,7 +1,9 @@
 // Live HLS sessions on the Strøm server: the video is copied as it is, only the chosen audio track is encoded to
 // Dolby Digital (AC-3). Shared by the Samsung (tizenPlayer.js) and LG (lgPlayer.js) players.
 //
-//   const s = await startLive({ base, id, audioTrack, startAt, replaceSessionId, cancelled, onWait })
+//   const s = await startLive({ base, id, audioTrack, startAt, replaceSessionId, dv, cancelled, onWait })
+//   dv: 'lg' = keep Dolby Vision for an LG TV, 'sdr' = Dolby Vision profile 5 to normal colours (Samsung); s.dv = the
+//   Dolby Vision profile when the server made a Dolby Vision stream
 //   s = { sessionId, url (absolute), filmStart (s), availableFrom, availableTo, ... }
 //   film time = s.filmStart + player time
 //   stopLive(base, s.sessionId, 'reason')
@@ -27,8 +29,9 @@ export async function liveAvailable(base) {
  * Starts a session and waits until the server has enough segments.
  * Throws Error('cancelled') when cancelled() turns true, otherwise an Error with the server's reason.
  */
-export async function startLive({ base, id, audioTrack, startAt = 0, replaceSessionId, cancelled = () => false, onWait, timeoutMs = 60000 }) {
+export async function startLive({ base, id, audioTrack, startAt = 0, replaceSessionId, dv, cancelled = () => false, onWait, timeoutMs = 60000 }) {
   const body = { audioTrack, startAt: Math.max(0, Number(startAt) || 0) };
+  if (dv === 'lg' || dv === 'sdr') body.dv = dv;
   if (replaceSessionId) body.replaceSessionId = replaceSessionId;
   const r = await fetch(base + '/live/' + encodeURIComponent(id) + '/start', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

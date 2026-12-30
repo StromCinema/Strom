@@ -155,3 +155,27 @@ test('flow control: a slow player never gets more than the window ahead, and a s
   assert.equal((await readAll(second.body)).length, 100000);
   assert.equal((await readAll(first.body)).length, big, 'reading again gets the rest, nothing lost');
 });
+
+test('a stale signalling socket cannot send credentials after switching Cloud', () => {
+  const cfg = { cloudUrl: 'https://old.invalid' };
+  const sockets = [], sent = [];
+  const cloud = { status: () => ({ enabled: true, id: 'SC-00000001' }), authHeaders: () => ({ Authorization: 'Bearer test-secret' }) };
+  class Socket {
+    constructor(url) { this.url = url; sockets.push(this); }
+    send(s) { sent.push(s); }
+    close() {}
+  }
+  const p = createP2P({ getConfig: () => cfg, cloud, getPort: () => 1, ndc: {}, log: quiet, WebSocketImpl: Socket });
+  try {
+    p.start();
+    cfg.cloudUrl = 'https://new.invalid';
+    p.invalidateCloud();
+    p.reconfigure();
+    sockets[0].onopen();
+    sockets[0].onclose({ code: 1000 });
+    assert.equal(sent.length, 0);
+    sockets[1].onopen();
+    assert.equal(sent.length, 1);
+    assert.equal(p.status().signal, 'connecting');
+  } finally { p.stop(); }
+});

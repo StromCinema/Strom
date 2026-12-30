@@ -28,7 +28,7 @@ function setup(cfg = {}) {
     dir, movies, shows, config, api, logs,
     advance: (ms) => { clock += ms; tick(); },
     get cleared() { return cleared; },
-    done: async () => { console.log = log; api.stopLibraryCheck(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true }); },
+    done: async () => { console.log = log; api.stopLibraryCheck(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); },
   };
 }
 
@@ -163,5 +163,5 @@ test('settings page: the choice is saved, Check now answers, and only this PC ma
     const js = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
     assert.doesNotThrow(() => new Function(js));
     assert.match(js, /libraryCheck:\$\('libraryCheck'\)\.value/, 'Save sends the choice');
-  } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });

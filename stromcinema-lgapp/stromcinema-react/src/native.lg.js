@@ -82,3 +82,8 @@ export async function playVideo(options) {
   if (options && options.live) return playLiveLG(options.live);   // Live TV: lgLive.js
   return playLGVideo(options);
 }
+
+/** Demo (demo.js): the address of a demo clip inside the app (demo/ next to index.html), for the <video> player. */
+export function demoVideoUrl(file) {
+  return new URL(`demo/${file}`, window.location.href).href;
+}

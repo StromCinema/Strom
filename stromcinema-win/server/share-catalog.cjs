@@ -48,7 +48,7 @@ function buildCatalog({ name, cats, allowed, library, shows, deliveryOf = () => 
 // the full library, our settings or our own sessions.
 const ID = '(win-[0-9a-f]{24})';
 const FRIEND_TITLE = [
-  ['GET', new RegExp(`^/api/tv/poster/${ID}$`)],
+  ['GET', new RegExp(`^/api/tv/poster/${ID}(\\?c=\\d{1,16})?$`)],
   ['GET', new RegExp(`^/api/tv/tracks/${ID}$`)],
   ['GET', new RegExp(`^/api/tv/mediainfo/${ID}$`)],
   ['GET', new RegExp(`^/api/tv/subtitle/${ID}/\\d{1,3}$`)],

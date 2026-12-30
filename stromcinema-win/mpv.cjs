@@ -7,6 +7,11 @@ const os = require('os');
 const path = require('path');
 
 const EXE = process.platform === 'win32' ? 'mpv.exe' : 'mpv';
+const refresh = require('./server/refresh-rate.cjs');
+
+// "Smooth motion": mpv fits the film to the screen's refresh rate itself (no switching, no black screen)
+const SMOOTH_ARGS = ['--video-sync=display-resample', '--interpolation', '--tscale=oversample'];
+const REFRESH_MODES = ['off', 'smooth', 'switch'];
 
 function findMpv(configured, dirs) {
   const list = [];
@@ -31,14 +36,68 @@ function findOsc(dirs, name = 'strom-osc.js') {
 // findFfmpeg() -> ffmpeg's path (for the seek preview thumbnails), or null
 // spawnImpl: only for the tests (a fake mpv started through node, which also works on Windows); the app uses child_process.spawn
 // serverHost: Player only – the chosen server ("ip:port"); Live TV may tell it which channels played, like a local one
-function createPlayer({ getConfig, dataDir, searchDirs, fileForUrl, findFfmpeg, spawnImpl = spawn, serverHost = () => '' }) {
+// display / probeFps / settleMs: "Match the screen to the film" (config.refreshMatch 'off' | 'smooth' | 'switch').
+//   display: { read(), set(hz) } for the main screen (refresh-rate.cjs; Windows only, null elsewhere – then nothing is
+//   switched); probeFps(fileOrUrl) -> the film's frame rate; settleMs: how long the TV may take to show the new rate.
+function createPlayer({ getConfig, dataDir, searchDirs, fileForUrl, findFfmpeg, spawnImpl = spawn, serverHost = () => '',
+  display = process.platform === 'win32' ? refresh.windowsDisplay() : null, probeFps = null, settleMs = 2000, log = (...a) => console.log('[mpv]', ...a) }) {
   const confFile = path.join(dataDir, 'mpv-input.conf');
   const styleFile = path.join(dataDir, 'mpv-sub-style.json');
   const trickplay = require('./mpv-trickplay.cjs');
 
-  function play(opts) { return opts && opts.live ? playLive(opts.live) : playFilm(opts); }
+  function play(opts) { return opts && opts.live ? playLive(opts.live) : playFilmMatched(opts || {}); }
 
-  function playFilm({ url, title, startTimeMs, movieId, progressUrl, preferredAudio, preferredSubtitle, audioIndex, subtitleIndex, subtitleOff, subUrl, subEmbCount }) {
+  /** the film's frame rate, read by ffmpeg from the file (or the server's stream address in Player only) */
+  async function readFps(target) {
+    if (probeFps) return probeFps(target);
+    const ff = findFfmpeg && (await findFfmpeg());
+    if (!ff) return null;
+    const text = await new Promise((resolve) => {
+      require('child_process').execFile(ff, ['-hide_banner', '-nostdin', '-i', target], { timeout: 8000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+        (err, stdout, stderr) => resolve(String(stderr || '')));
+    });
+    const v = require('./server/mediainfo.cjs').parse(text).video;
+    return v && v.fps > 0 ? v.fps : null;
+  }
+
+  /**
+   * "Switch refresh rate": the main screen gets the rate that fits the film before mpv opens.
+   * state 'switched' (restore() puts the old rate back), 'already' (the rate fits as it is) or 'none' (nothing fits,
+   * no screen information, or the switch failed – then mpv smooths the motion itself instead).
+   */
+  async function matchRefresh(target) {
+    if (!display) return { state: 'none' };
+    try {
+      const [fps, screen] = await Promise.all([readFps(target).catch(() => null), display.read().catch(() => null)]);
+      if (!fps || !screen) return { state: 'none' };
+      const hz = refresh.chooseRate(fps, screen.hz, screen.rates);
+      if (hz == null) {
+        const now = refresh.fit(refresh.realRate(screen.hz), fps);
+        return { state: now ? 'already' : 'none' };
+      }
+      if (!(await display.set(hz))) { log(`could not switch the screen to ${hz} Hz for ${fps} fps`); return { state: 'none' }; }
+      log(`screen ${screen.hz} Hz -> ${hz} Hz for a ${fps} fps film`);
+      if (settleMs > 0) await new Promise((r) => setTimeout(r, settleMs));      // the TV shows black while it changes
+      return { state: 'switched', restore: async () => { const ok = await display.set(screen.hz); log(ok ? `screen back to ${screen.hz} Hz` : `could not put the screen back to ${screen.hz} Hz`); } };
+    } catch { return { state: 'none' }; }
+  }
+
+  async function playFilmMatched(opts) {
+    const cfg = getConfig() || {};
+    const mode = REFRESH_MODES.includes(cfg.refreshMatch) ? cfg.refreshMatch : 'off';
+    let extra = [], m = { state: 'none' };
+    if (mode === 'smooth') extra = SMOOTH_ARGS;
+    else if (mode === 'switch') {
+      let target = opts.url;
+      try { const p = fileForUrl && fileForUrl(opts.url); if (p && fs.existsSync(p)) target = p; } catch { /* keep url */ }
+      m = await matchRefresh(target);
+      if (m.state === 'none') extra = SMOOTH_ARGS;            // nothing to switch to: smooth instead
+    }
+    try { return await playFilm(opts, extra); }
+    finally { if (m.restore) await m.restore(); }           // also when mpv could not start or crashed
+  }
+
+  function playFilm({ url, title, startTimeMs, movieId, progressUrl, preferredAudio, preferredSubtitle, audioIndex, subtitleIndex, subtitleOff, subUrl, subEmbCount }, extraArgs = []) {
     return new Promise((resolve, reject) => {
       const cfg = getConfig() || {};
       const mpvPath = findMpv(cfg.mpvPath, searchDirs) || EXE; // last resort: whatever "mpv" is on the PATH
@@ -73,6 +132,7 @@ function createPlayer({ getConfig, dataDir, searchDirs, fileForUrl, findFfmpeg, 
       else if (lang3(preferredSubtitle)) args.push(`--slang=${preferredSubtitle}`);
       else args.push('--sid=no');
       if (cfg.passthrough) args.push('--audio-spdif=ac3,eac3,dts,dts-hd,truehd', '--audio-exclusive=yes');
+      args.push(...extraArgs);                              // "Match the screen to the film": smooth motion
       args.push('--', target);
 
       let child;
@@ -170,6 +230,8 @@ function createPlayer({ getConfig, dataDir, searchDirs, fileForUrl, findFfmpeg, 
         // the channel script draws the name, LIVE and the channel number, and takes over the arrow keys (mpv's own controls are off)
         if (script) args.push('--osc=no', '--osd-bar=no', '--osd-on-seek=no', `--script=${script}`);
         if (cfg.passthrough) args.push('--audio-spdif=ac3,eac3,dts,dts-hd,truehd', '--audio-exclusive=yes');
+        // Live TV: "Smooth motion" also applies; the refresh rate is never switched (every channel change would go black)
+        if ((getConfig() || {}).refreshMatch === 'smooth') args.push(...SMOOTH_ARGS);
         args.push('--', ch0.url);
 
         let child;

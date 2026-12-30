@@ -1,0 +1,58 @@
+STRØM – TEXTS FOR THE TV STORES (LG Seller Lounge, Samsung Seller Office, Google Play)
+Copy each part into the field with the same name.
+==================================================================================
+
+TEST INFO  (LG: App Submission → Test Info · Samsung: "Notes for the tester" · Google Play: App access → instructions)
+-----------------------------------------------------------------------------------------------------------------
+Strøm is the TV client of the free Strøm media server, which the user installs on their own Windows PC at home. You do
+not need a server or an account to test the app: it has a built-in demo.
+
+1. Start the app. It looks for a Strøm server on the home network for a few seconds.
+2. Choose "Try the demo" (it is on the searching screen and on the "Can't find your server" screen).
+3. A shelf with six open movies by the Blender Foundation (Creative Commons Attribution) opens. Use Left/Right to
+   browse, Up/Down to move between the shelf, the category tab and the settings button.
+4. Press OK on "Play": a 15-second clip of the film plays in the TV's own player. Back returns to the shelf.
+5. The gear (top right) → View settings: switch Layout (Fan / Shelf / Grid) and other view options.
+6. Back on the shelf → "Leave Strøm?" → "Connect to my server" returns to the first screen; "Exit app" closes the app.
+
+No login, no purchases, no network access needed in the demo. The demo films are © Blender Foundation (blender.org),
+licensed CC BY; the credit is shown on screen while the demo is open.
+
+
+UX SCENARIO  (LG template – one row per step)
+---------------------------------------------
+Step | Screen | User action (remote) | Expected result
+1 | Start | Launch the app | Intro (about 4 s, any key skips), then "Searching…" for the Strøm server
+2 | Searching / Can't find your server | Choose "Try the demo" with Left/Right and OK | The demo shelf opens with 6 films and a DEMO label
+3 | Shelf | Left/Right | The selected film changes; title, year, length and genre are shown under the shelf
+4 | Shelf | OK on "Info" | The film's description is shown
+5 | Shelf | OK on "Play" | A 15-second clip plays full screen with the player controls
+6 | Player | Back | Playback stops and the shelf is shown again on the same film
+7 | Shelf | Up to the gear, OK | "View settings" opens
+8 | View settings | Change "Layout" to Grid, Back | The films are shown as a grid of posters
+9 | Shelf | Back | "Leave Strøm?" with Cancel / Connect to my server / Exit app
+10 | Leave Strøm? | "Connect to my server" | The first screen: search the network or enter the server's IP address
+11 | Leave Strøm? | "Exit app" | The app closes
+
+Normal use (with the user's own server): the app finds the Strøm server on the home network by itself, or the user
+enters its IP address with the on-screen keypad. The shelf then shows the user's own films and series.
+
+
+STORE DESCRIPTION – add to the TV app's description
+---------------------------------------------------
+Strøm needs the free Strøm server, which you install on a Windows PC in your home network: get it at
+https://strom-cloud.stromweb.workers.dev/ . Without a server you can look around with the built-in demo.
+
+Demo films © Blender Foundation (blender.org), licensed under Creative Commons Attribution.
+
+
+SHORT DESCRIPTION
+-----------------
+Your own films and series on your TV, as Blu-ray cases on a shelf. Needs the free Strøm server for Windows.
+
+
+PRIVACY (Self Checklist / data safety)
+--------------------------------------
+The app stores on the TV: the address of the user's Strøm server, the view settings and where the user stopped
+watching. Nothing is sent to us. The demo stores nothing. Privacy policy:
+https://strom-cloud.stromweb.workers.dev/privacy/

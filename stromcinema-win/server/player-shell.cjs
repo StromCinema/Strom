@@ -159,6 +159,7 @@ ${ARROWS}
   else search(true);})();
 </script></body></html>`;
 
+const { APP_VERSION } = require('./app-version.cjs');
 const SETUP_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Strøm settings</title><style>${STYLE}body{align-items:flex-start}</style></head><body><div class="card">
 <div class="brand"><i>S</i>STRØM</div>
 <h1>Settings for this PC</h1>
@@ -169,18 +170,22 @@ const SETUP_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Str�
 <div class="row"><input id="mpvPath" placeholder="mpv.exe (found by itself when it is next to Strøm)" spellcheck="false"></div>
 <p class="note" style="margin-top:8px">Strøm plays films with mpv. Leave this empty when mpv is in a folder named "mpv" next to Strom.exe.</p>
 <label class="check" style="margin-top:14px"><input type="checkbox" id="passthrough"> Sound passthrough: send DTS / Dolby untouched to a receiver</label>
+<div class="row" style="margin-top:16px"><select id="refreshMatch"><option value="off">Match the screen to the film: Off</option><option value="smooth">Match the screen to the film: Smooth motion</option><option value="switch">Match the screen to the film: Switch refresh rate</option></select></div>
+<p class="note" style="margin-top:8px">Switch refresh rate: a 23.976 fps film is shown at 23.976 Hz, 25 fps at 50 Hz, and the screen goes back afterwards. The TV is black for a moment.</p>
+
+<p class="note" style="margin-top:8px">When the server's layout is Grid: how many posters fit on a row on this PC. A wide or ultrawide screen can show more at a time.</p>
 <div class="row" style="margin-top:18px"><button class="primary" id="save">Save</button><span id="msg" class="ok"></span></div>
 <h2>How this PC is used</h2>
 <div class="row"><select id="mode"><option value="player">Player only (watch from another Strøm server)</option><option value="both">Server and player (my films are on this PC)</option><option value="server">Server only (tray icon, no window)</option></select><button id="modeGo">Change and restart</button></div>
 <p class="note">Strøm starts again in the new way. As a server, this PC gets its own library, and you add its folders in Settings.</p>
-<p class="note"><a id="privacyLink" href="#" target="_blank" rel="noopener" style="color:#b3a8d4">Privacy policy</a></p>
+<p class="note"><a id="privacyLink" href="#" target="_blank" rel="noopener" style="color:#b3a8d4">Privacy policy</a> · Strøm ${APP_VERSION} (player only)</p>
 </div><script>
 const $=(id)=>document.getElementById(id);
 const post=async(u,b)=>(await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})})).json();
 (async()=>{const s=await (await fetch('/api/player')).json();
   $('server').textContent=s.server?((s.serverName?s.serverName+' · ':'')+s.server):'No server chosen yet';
-  $('mpvPath').value=s.mpvPath||'';$('passthrough').checked=!!s.passthrough;if(s.privacyUrl)$('privacyLink').href=s.privacyUrl;$('save').focus();})();
-$('save').onclick=async()=>{const r=await post('/api/player/settings',{mpvPath:$('mpvPath').value.trim(),passthrough:$('passthrough').checked});$('msg').textContent=r.ok?'Saved.':(r.error||'Not saved.');};
+  $('mpvPath').value=s.mpvPath||'';$('passthrough').checked=!!s.passthrough;$('refreshMatch').value=s.refreshMatch||'off';if(s.privacyUrl)$('privacyLink').href=s.privacyUrl;$('save').focus();})();
+$('save').onclick=async()=>{const r=await post('/api/player/settings',{mpvPath:$('mpvPath').value.trim(),passthrough:$('passthrough').checked,refreshMatch:$('refreshMatch').value});$('msg').textContent=r.ok?'Saved.':(r.error||'Not saved.');};
 $('change').onclick=()=>post('/api/player/change');
 $('modeGo').onclick=async()=>{const mode=$('mode').value;if(mode==='player')return;await post('/api/player/mode',{mode});};
 ${ARROWS}
@@ -229,6 +234,7 @@ function start(opts) {
   app.get('/api/player', (req, res) => res.json({
     mode: 'player', server: config.playerServer || '', serverName: config.playerServerName || '',
     mpvPath: config.mpvPath || '', passthrough: !!config.passthrough, problem,
+    refreshMatch: ['smooth', 'switch'].includes(config.refreshMatch) ? config.refreshMatch : 'off',
     privacyUrl: require('./cloud.cjs').siteUrls(config.cloudUrl).privacy,
   }));
   app.post('/api/player/search', async (req, res) => {
@@ -250,6 +256,7 @@ function start(opts) {
     const patch = {};
     if (typeof b.mpvPath === 'string') patch.mpvPath = b.mpvPath.trim().slice(0, 500);
     if (typeof b.passthrough === 'boolean') patch.passthrough = b.passthrough;
+    if (['off', 'smooth', 'switch'].includes(b.refreshMatch)) patch.refreshMatch = b.refreshMatch;
     save(patch);
     res.json({ ok: true });
   });
