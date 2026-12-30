@@ -115,3 +115,8 @@ Crashpad/
 # Accidental nested copies of active Windows implementation and tests
 /stromcinema-win/server/server/
 /stromcinema-win/server/test/
+
+# Optional private Dolby Vision regression media (not for redistribution)
+/stromcinema-win/test/fixtures/dv-p5.mkv
+/stromcinema-win/test/fixtures/dv-p7.mkv
+/stromcinema-win/test/fixtures/dv-p8.mkv

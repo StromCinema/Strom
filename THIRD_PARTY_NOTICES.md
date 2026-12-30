@@ -16,6 +16,8 @@ Strøm uses independently licensed software, fonts and media. Their respective l
 | FFmpeg | LGPL or GPL depending on build configuration; this project's installer expects a GPL build | https://ffmpeg.org/legal.html |
 | dovi_tool | MIT; bundled dependencies must be checked separately | https://github.com/quietvoid/dovi_tool |
 
+The bundled JavaScript runtime notices are in [third-party/JAVASCRIPT-NOTICES.txt](third-party/JAVASCRIPT-NOTICES.txt) and the platform license directories. Retain the exact dependency license files and build-time third-party notices when creating new bundles. The Android Gradle wrapper JAR includes its Apache 2.0 license in META-INF.
+
 The lockfiles record package versions and some license identifiers. They are not a complete set of attribution or license texts. Preserve original copyright, license and NOTICE files for all shipped dependencies, including native dependencies.
 
 For binary distribution, record exact builds of mpv, FFmpeg and dovi_tool, retain their original notices and verify their licenses and corresponding-source obligations (including sources of applicable linked libraries, patches and build configuration). Generic upstream links alone do not establish compliance. Vendor binaries are not included in this source checkout. Verify the actual installer, portable build, APK, WGT and IPK before distributing them.
@@ -35,4 +37,4 @@ Media assets are not covered by the original Strøm code license. Verify provena
 Strøm is a player and media server, not a content provider. Users supply their own media and are responsible for rights to that media.
 
 See [demo and test media notices](third-party/MEDIA-NOTICES.md) for the
-known film titles and the remaining asset-specific documentation.
+individual film credits, source links, license versions, remaining asset-specific documentation and the exclusion of private Dolby Vision fixtures.

@@ -11,7 +11,7 @@ const { execFileSync } = require('child_process');
 const storage = require('../server/storage.cjs');
 
 const has = (cmd) => { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
-const skipFf = !has('ffmpeg') && 'needs ffmpeg on PATH';
+const skipFf = !(has('ffmpeg') && has('ffprobe')) && 'needs ffmpeg and ffprobe on PATH';
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `strom-${name}-`));
 const rm = (d) => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows may still hold it */ } };
 
@@ -74,8 +74,12 @@ test('the direct connection and friends may fetch a poster with its version (?c=
 test('the server: temporary files in the chosen folder; own posters replace TMDB until removed; the settings page has both pages', { skip: skipFf, timeout: 120_000 }, async () => {
   const dir = tmp('st-srv'), media = path.join(dir, 'Movies'), chosen = path.join(dir, 'Temp Here');
   fs.mkdirSync(media);
-  fs.copyFileSync(path.join(__dirname, 'fixtures', 'dv-p8.mkv'), path.join(media, 'Alpha.2020.mkv'));
-  fs.copyFileSync(path.join(__dirname, 'fixtures', 'dv-p5.mkv'), path.join(media, 'Beta.2021.mkv'));
+  // This storage/poster test does not require Dolby Vision or third-party media.
+  const alphaFile = path.join(media, 'Alpha.2020.mkv');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25',
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast',
+    '-threads', '1', '-c:a', 'ac3', alphaFile]);
+  fs.copyFileSync(alphaFile, path.join(media, 'Beta.2021.mkv'));
   fs.writeFileSync(path.join(dir, 'strom-config.json'), JSON.stringify({ libraryPaths: [{ path: media, category: 'Movies' }], tmdbApiKey: '', cloudUrl: '', tempFolder: chosen, trickplay: 'off' }));
   const srv = await require('../server/strom-server.cjs').start({ dataDir: dir, port: 0, mdns: false });
   const base = `http://127.0.0.1:${srv.port}`;

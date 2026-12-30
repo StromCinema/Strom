@@ -17,7 +17,7 @@ Free media server for Windows, with apps for Android TV, Samsung (Tizen), LG (we
 | `stromcinema-win/` | Windows application, Electron, Express server, mpv and settings interface |
 | `stromcinema-android/strom-tv/` | React-based interface for Android TV, Samsung Tizen and the Windows shelf |
 | `stromcinema-lgapp/stromcinema-react/` | React-based interface for LG webOS |
-| `stromcinema-lgapp/StromCinema-webOS/` | Packaged LG webOS application |
+| `stromcinema-lgapp/StromCinema-webOS/` | Packaged LG webOS application snapshot |
 | `tizen-workspace/` | Samsung Tizen application configuration and icon |
 
 ## Build and development
@@ -51,5 +51,7 @@ Run the Windows application and server tests:
 ```sh
 cd stromcinema-win
 npm ci
-node --test "test/*.test.cjs"
+node --test --test-concurrency=1 "test/*.test.cjs"
 ```
+
+Some integration tests require FFmpeg, ffprobe and/or dovi_tool. Optional private Dolby Vision test media is not part of this repository; see [test fixture instructions](stromcinema-win/test/fixtures/README.md). Missing private fixtures cause explicit test skips.

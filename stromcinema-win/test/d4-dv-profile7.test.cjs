@@ -13,11 +13,11 @@ const { execFileSync } = require('child_process');
 const dc = require('../server/dv-convert.cjs');
 const quality = require('../server/stream-quality.cjs');
 
-const P7 = path.join(__dirname, 'fixtures', 'dv-p7.mkv');
+const P7 = path.join(process.env.STROM_DV_FIXTURES_DIR || path.join(__dirname, 'fixtures'), 'dv-p7.mkv');
 const DOVI = process.env.STROM_DOVI_TOOL || 'dovi_tool';
 const works = (cmd, arg = '-version') => { try { execFileSync(cmd, [arg], { stdio: 'ignore' }); return true; } catch { return false; } };
 const skipFf = !(works('ffmpeg') && works('ffprobe')) && 'needs ffmpeg and ffprobe on PATH';
-const skip = skipFf || (!works(DOVI, '--version') && 'needs dovi_tool (on PATH or STROM_DOVI_TOOL)');
+const skip = (!fs.existsSync(P7) && 'optional private Dolby Vision fixture missing: dv-p7.mkv') || skipFf || (!works(DOVI, '--version') && 'needs dovi_tool (on PATH or STROM_DOVI_TOOL)');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const probeText = (f) => { try { execFileSync('ffmpeg', ['-hide_banner', '-i', f], { stdio: 'pipe' }); return ''; } catch (e) { return String(e.stderr); } };
 const nalTypes = (buf) => { const t = {}; for (const n of dc.nalUnits(buf)) t[n.type] = (t[n.type] || 0) + 1; return t; };
@@ -134,7 +134,7 @@ test('with FFmpeg + dovi_tool: a profile 7 film reaches the TV as profile 8.1, w
   } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
-test('with FFmpeg + dovi_tool: a seek starts on the keyframe before, with sound in step; pausing pauses the FFmpeg that reads the film', { skip: skip || (process.platform === 'win32' && 'uses SIGSTOP (Linux / macOS)'), timeout: 240_000 }, async () => {
+test('with FFmpeg + dovi_tool: a seek starts on the keyframe before, with sound in step; pausing pauses the FFmpeg that reads the film', { skip: skip || (process.platform !== 'linux' && 'uses SIGSTOP and /proc (Linux)'), timeout: 240_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-dv7s-'));
   const long = path.join(dir, 'long.mkv');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-stream_loop', '19', '-i', P7, '-map', '0', '-c', 'copy', long]);   // 3.6 minutes, a keyframe every 10.8 s

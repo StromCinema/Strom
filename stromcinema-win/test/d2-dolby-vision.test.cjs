@@ -14,8 +14,14 @@ const quality = require('../server/stream-quality.cjs');
 const mediaInfo = require('../server/mediainfo.cjs');
 const { createPauser, psArgs } = require('../server/pause-process.cjs');
 
-const P8 = path.join(__dirname, 'fixtures', 'dv-p8.mkv');
-const P5 = path.join(__dirname, 'fixtures', 'dv-p5.mkv');
+const fixtureDir = process.env.STROM_DV_FIXTURES_DIR || path.join(__dirname, 'fixtures');
+const P8 = path.join(fixtureDir, 'dv-p8.mkv');
+const P5 = path.join(fixtureDir, 'dv-p5.mkv');
+const P7 = path.join(fixtureDir, 'dv-p7.mkv');
+const missingFixtures = (...files) => {
+  const missing = files.filter((f) => !fs.existsSync(f)).map((f) => path.basename(f));
+  return missing.length ? 'optional private Dolby Vision fixtures missing: ' + missing.join(', ') : false;
+};
 const has = (cmd) => { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const skip = !(has('ffmpeg') && has('ffprobe')) && 'needs ffmpeg and ffprobe on PATH';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -92,7 +98,7 @@ test('pausing FFmpeg: SIGSTOP / SIGCONT on Linux and macOS, NtSuspendProcess thr
   assert.equal(await failing.resume(1), false, 'a failure never throws');
 });
 
-test('with FFmpeg: an LG Dolby Vision session has pieces marked as Dolby Vision and a master playlist that names it', { skip, timeout: 120_000 }, async () => {
+test('with FFmpeg: an LG Dolby Vision session has pieces marked as Dolby Vision and a master playlist that names it', { skip: missingFixtures(P8, P5) || skip, timeout: 120_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-dv-'));
   const live = require('../server/live-transcode.cjs')({ baseDir: dir, getConfig: () => ({}), log: () => {} });
   try {
@@ -128,7 +134,7 @@ test('with FFmpeg: an LG Dolby Vision session has pieces marked as Dolby Vision 
   } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
-test('with FFmpeg: a Dolby Vision session pauses FFmpeg 3 minutes ahead of the TV and resumes at 2 minutes', { skip: (skip || process.platform === 'win32') && (skip || 'uses SIGSTOP (Linux / macOS)'), timeout: 120_000 }, async () => {
+test('with FFmpeg: a Dolby Vision session pauses FFmpeg 3 minutes ahead of the TV and resumes at 2 minutes', { skip: missingFixtures(P8) || skip || (process.platform !== 'linux' && 'uses SIGSTOP and /proc (Linux)'), timeout: 120_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-dvpace-'));
   const long = path.join(dir, 'long.mkv');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-stream_loop', '150', '-i', P8, '-map', '0', '-c', 'copy', long]);   // 5 minutes
@@ -169,13 +175,13 @@ test('with FFmpeg: a Dolby Vision session pauses FFmpeg 3 minutes ahead of the T
   } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
 });
 
-test('with FFmpeg: the TV API sends Dolby Vision only when the LG app asks and the setting is on; Samsung gets profile 5 in normal colours', { skip, timeout: 240_000 }, async () => {
+test('with FFmpeg: the TV API sends Dolby Vision only when the LG app asks and the setting is on; Samsung gets profile 5 in normal colours', { skip: missingFixtures(P8, P5, P7) || skip, timeout: 240_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-dvapi-'));
   const media = path.join(dir, 'Movies');
   fs.mkdirSync(media);
   fs.copyFileSync(P8, path.join(media, 'Vision.Eight.2021.2160p.DV.mkv'));
   fs.copyFileSync(P5, path.join(media, 'Vision.Five.2022.2160p.DV.mkv'));
-  fs.copyFileSync(path.join(__dirname, 'fixtures', 'dv-p7.mkv'), path.join(media, 'Vision.Seven.2023.2160p.UHD.BluRay.DV.mkv'));
+  fs.copyFileSync(P7, path.join(media, 'Vision.Seven.2023.2160p.UHD.BluRay.DV.mkv'));
   const routes = {};
   const app = new Proxy({}, { get: (_, m) => (p, ...h) => { routes[`${m} ${p}`] = h[h.length - 1]; } });
   const config = { libraryPaths: [media], trickplay: 'off', tv: {}, doviToolPath: process.env.STROM_DOVI_TOOL || undefined };
