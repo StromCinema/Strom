@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -80,7 +81,7 @@ function setup(refreshMatch, screen = { width: 3840, height: 2160, bpp: 32, hz: 
     spawnImpl: (f, a, o) => { events.push('mpv'); return viaNode(f, a, o); }, display, probeFps: async () => fps, settleMs: 0, log: () => {},
   });
   const args = () => (fs.existsSync(process.env.FAKE_MPV_LOG) ? fs.readFileSync(process.env.FAKE_MPV_LOG, 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((l) => l.args).map((l) => l.args) : []);
-  return { dir, player, events, args, done: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) };
+  return { dir, player, events, args, done: () => removeTempDir(dir) };
 }
 const film = { url: 'http://127.0.0.1:5000/api/stream/abc', title: 'The Silent Room' };
 const SMOOTH = '--video-sync=display-resample';
@@ -91,7 +92,7 @@ test('Switch refresh rate: 23.976 Hz before mpv opens, 60 Hz again when it close
     await t.player.play(film);
     assert.deepEqual(t.events, ['read', 'set 23', 'mpv', 'set 60']);
     assert.ok(!t.args()[0].includes(SMOOTH), 'switched: no smoothing needed');
-  } finally { t.done(); }
+  } finally { await t.done(); }
 });
 
 test('Switch refresh rate: already right – no black screen; nothing fits – smooth motion instead', async () => {
@@ -100,19 +101,19 @@ test('Switch refresh rate: already right – no black screen; nothing fits – s
     await t.player.play(film);
     assert.deepEqual(t.events, ['read', 'mpv']);
     assert.ok(!t.args()[0].includes(SMOOTH));
-  } finally { t.done(); }
+  } finally { await t.done(); }
   t = setup('switch', { width: 1920, height: 1080, bpp: 32, hz: 60, rates: [60, 50] });
   try {
     await t.player.play(film);
     assert.deepEqual(t.events, ['read', 'mpv']);
     assert.ok(t.args()[0].includes(SMOOTH), 'no rate fits: smoothed');
-  } finally { t.done(); }
+  } finally { await t.done(); }
   t = setup('switch', undefined, { setOk: false });
   try {
     await t.player.play(film);
     assert.deepEqual(t.events, ['read', 'set 23', 'mpv'], 'a failed switch is not put back');
     assert.ok(t.args()[0].includes(SMOOTH), 'the switch failed: smoothed');
-  } finally { t.done(); }
+  } finally { await t.done(); }
 });
 
 test('the screen is put back even when mpv cannot start', async () => {
@@ -125,7 +126,7 @@ test('the screen is put back even when mpv cannot start', async () => {
       display: { read: async () => ({ hz: 60, rates: [60, 23] }), set: async (hz) => { events.push(hz); return true; } }, probeFps: async () => 23.976, settleMs: 0, log: () => {} });
     await assert.rejects(p.play(film));
     assert.deepEqual(events, [23, 60]);
-  } finally { t.done(); }
+  } finally { await t.done(); }
 });
 
 test('Smooth motion and Off: no switching at all', async () => {
@@ -134,18 +135,18 @@ test('Smooth motion and Off: no switching at all', async () => {
     await t.player.play(film);
     assert.deepEqual(t.events, ['mpv']);
     assert.ok(t.args()[0].includes(SMOOTH) && t.args()[0].includes('--interpolation'));
-  } finally { t.done(); }
+  } finally { await t.done(); }
   t = setup('off');
   try {
     await t.player.play(film);
     assert.deepEqual(t.events, ['mpv']);
     assert.ok(!t.args()[0].includes(SMOOTH));
-  } finally { t.done(); }
+  } finally { await t.done(); }
   t = setup(undefined);
   try {
     await t.player.play(film);
     assert.deepEqual(t.events, ['mpv'], 'not set: off');
-  } finally { t.done(); }
+  } finally { await t.done(); }
 });
 
 test('Live TV: never a switch (every channel change would go black), but Smooth motion applies', async () => {
@@ -156,13 +157,13 @@ test('Live TV: never a switch (every channel change would go black), but Smooth 
     await t.player.play({ live: { base: '', channels: [ch], index: 0 } });
     assert.deepEqual(t.events, ['mpv']);
     assert.ok(!t.args()[0].includes(SMOOTH));
-  } finally { t.done(); }
+  } finally { await t.done(); }
   t = setup('smooth');
   process.env.FAKE_MPV_MODE = 'film';
   try {
     await t.player.play({ live: { base: '', channels: [ch], index: 0 } });
     assert.ok(t.args()[0].includes(SMOOTH));
-  } finally { t.done(); }
+  } finally { await t.done(); }
 });
 
 // ─── settings ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -195,7 +196,7 @@ test('Settings: "Match the screen to the film" for this PC and "Match the TV to 
     assert.doesNotThrow(() => new Function(js));
     assert.match(js, /refreshMatch:\$\('refreshMatch'\)\.value/);
     assert.match(js, /refreshRate:\$\('refreshRate'\)\.value/);
-  } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); await removeTempDir(dir); }
 });
 
 test('the TV setting: only off / switch are kept', () => {
@@ -214,7 +215,7 @@ test('Player only has the same choice on its own settings page', { skip: !hasDep
     const html = await (await fetch(shell.origin + '/player-setup')).text();
     assert.match(html, /<select id="refreshMatch">/);
     assert.doesNotThrow(() => new Function(html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'))));
-  } finally { await shell.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await shell.close(); await removeTempDir(dir); }
 });
 
 // ─── Android TV ────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { createCloud, cleanCloudUrl, cleanName } = require('../server/cloud.cjs');
@@ -169,7 +170,7 @@ test('setup page shows the installation, never the key; sharing off by default',
     const bad = await (await fetch(`${base}/api/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cloudUrl: 'http://evil.example.com' }) })).json();
     assert.match(bad.cloudError, /https/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'strom-config.json'), 'utf8')).cloudUrl, '');
-  } finally { await srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await srv.close(); await removeTempDir(dir); }
 });
 
 test('credentials are hidden immediately when the address changes or sharing is disabled', async () => {
@@ -191,7 +192,7 @@ test('credentials are hidden immediately when the address changes or sharing is 
     assert.equal(c.status().id, id, 'turning Cloud back on at the same address retains the installation');
     c.stop();
     assert.equal(c.authHeaders(), null);
-  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { c.stop(); await removeTempDir(dir); }
 });
 
 test('registration response from a previous Cloud cannot become the identity of a new Cloud', async () => {
@@ -220,7 +221,7 @@ test('registration response from a previous Cloud cannot become the identity of 
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'strom-identity.json'), 'utf8'));
     assert.equal(saved.cloudUrl, cfg.cloudUrl);
     assert.equal(saved.secret, 'fake-new-secret');
-  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { c.stop(); await removeTempDir(dir); }
 });
 
 test('a late expired heartbeat cannot re-register when Cloud has been turned off', async () => {
@@ -243,7 +244,7 @@ test('a late expired heartbeat cannot re-register when Cloud has been turned off
     assert.deepEqual(requests, ['/install/register', '/install/heartbeat']);
     assert.equal(c.authHeaders(), null);
     assert.equal(c.status().state, 'off');
-  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { c.stop(); await removeTempDir(dir); }
 });
 
 test('stopping during a registration discards the response and hides credentials', async () => {
@@ -262,5 +263,5 @@ test('stopping during a registration discards the response and hides credentials
     assert.equal(c.status().state, 'off');
     assert.equal(c.authHeaders(), null);
     assert.equal(fs.existsSync(path.join(dir, 'strom-identity.json')), false);
-  } finally { c.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { c.stop(); await removeTempDir(dir); }
 });

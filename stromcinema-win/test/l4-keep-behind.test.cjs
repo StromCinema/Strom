@@ -3,20 +3,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
-test('5 minutes behind: 75 pieces of 4 seconds', () => {
+test('5 minutes behind: 75 pieces of 4 seconds', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-keep-'));
   const live = require('../server/live-transcode.cjs')({ baseDir: dir, getConfig: () => ({}), log: () => {} });
   try {
     assert.equal(live.SEGMENT_SEC, 4);
     assert.equal(live.KEEP_BEHIND, 75);
     assert.equal(live.KEEP_BEHIND * live.SEGMENT_SEC, 300);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await removeTempDir(dir); }
 });
 
 test('pieces more than 5 minutes behind what the player fetched are deleted; the rest stay', { skip: !hasFfmpeg && 'needs ffmpeg on PATH' }, async () => {
@@ -39,5 +40,5 @@ test('pieces more than 5 minutes behind what the player fetched are deleted; the
     assert.equal(left.length, 76, 'the last 5 minutes (75 pieces) and the newest one');
     // a piece far back is simply not there any more (the player then starts again from that point)
     assert.equal(live.fileFor(st.sessionId, name(10)), null);
-  } finally { live.close(); await new Promise((r) => setTimeout(r, 1700)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await new Promise((r) => setTimeout(r, 1700)); await removeTempDir(dir); }
 });

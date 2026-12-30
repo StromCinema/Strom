@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -103,8 +104,9 @@ test('the tunnel tells the server which browser asks, and only the tunnel is bel
 const has = (cmd) => { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const skip = !has('ffmpeg') && 'needs ffmpeg on PATH';
 
-test('with FFmpeg: when all live places are taken, a TV at home takes the place of someone outside', { skip, timeout: 120_000 }, async () => {
+test('with FFmpeg: when all live places are taken, a TV at home takes the place of someone outside', { skip, timeout: 120_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-home-'));
+  t.after(() => removeTempDir(dir));
   const film = path.join(dir, 'f.mkv');
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25', '-f', 'lavfi', '-i', 'sine', '-t', '20', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'ac3', film]);
   const live = require('../server/live-transcode.cjs')({ baseDir: dir, getConfig: () => ({}), log: () => {} });
@@ -117,5 +119,5 @@ test('with FFmpeg: when all live places are taken, a TV at home takes the place 
     assert.ok(live.get(home.sessionId));
     assert.equal(away.filter((s) => live.get(s.sessionId)).length, 2, 'one session from outside gave way');
     assert.equal(live.get(home.sessionId).away, undefined);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); }
 });

@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -32,7 +33,7 @@ test('the manifest: identity, full trust, firewall rule for the TVs, startup tas
   }
 });
 
-test('npm run dist:store builds the package folder like the setup: app, mpv, ffmpeg, icons, licences, manifest', { skip: process.platform === 'win32' && 'uses a shell stand-in for MakeAppx' }, () => {
+test('npm run dist:store builds the package folder like the setup: app, mpv, ffmpeg, icons, licences, manifest', { skip: process.platform === 'win32' && 'uses a shell stand-in for MakeAppx' }, async () => {
   const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-msix-'));
   // a copy of the project with a pretend packaged app and vendor folder
   const proj = path.join(fake, 'proj');
@@ -74,7 +75,7 @@ test('npm run dist:store builds the package folder like the setup: app, mpv, ffm
     assert.ok(!fs.existsSync(path.join(stage, 'mpv', 'PUT-MPV-HERE.txt')), 'the placeholder is gone');
     assert.match(fs.readFileSync(path.join(stage, 'AppxManifest.xml'), 'utf8'), /Name="Me\.Strom" Publisher="CN=ABC" Version="1\.2\.0\.0"/);
     assert.equal(fs.readFileSync(log, 'utf8').trim(), `pack /d ${stage} /p ${path.join(proj, 'release', 'Strom-1.2.0.msix')} /o`);
-  } finally { fs.rmSync(fake, { recursive: true, force: true }); }
+  } finally { await removeTempDir(fake); }
 });
 
 test('STORE_BUILD follows the Store package by itself', () => {
@@ -106,5 +107,5 @@ test('Settings links to the open-source licences, and the page lists mpv and FFm
     assert.match(page, /mpv[\s\S]*GPL[\s\S]*github\.com\/mpv-player\/mpv/);
     assert.match(page, /FFmpeg[\s\S]*ffmpeg\.org/);
     assert.match(page, /SIL Open Font License/);
-  } finally { await srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await srv.close(); await removeTempDir(dir); }
 });

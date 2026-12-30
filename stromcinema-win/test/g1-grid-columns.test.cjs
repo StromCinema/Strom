@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 
@@ -39,7 +40,7 @@ test('the server default: Auto or 6–20, a value that is not a choice keeps the
     assert.match(html, /<option value="20">20<\/option>/);
     assert.match(html, /View settings/);
     assert.doesNotMatch(html, /pcGridColumns|Grid on this PC/);
-  } finally { await srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await srv.close(); await removeTempDir(dir); }
 });
 
 test('the Windows app no longer has a grid setting of its own outside the shelf', () => {

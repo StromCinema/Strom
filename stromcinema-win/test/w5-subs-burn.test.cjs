@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -73,8 +74,9 @@ function pgsBox({ width, height, x, y, w, h, until }) {
 const has = (cmd) => { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const skip = !(has('ffmpeg') && has('ffprobe')) && 'needs ffmpeg and ffprobe on PATH';
 
-test('with FFmpeg: a picture subtitle is burned in and can be seen in the picture', { skip, timeout: 180_000 }, async () => {
+test('with FFmpeg: a picture subtitle is burned in and can be seen in the picture', { skip, timeout: 180_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-burn-'));
+  t.after(() => removeTempDir(dir));
   // a real PGS subtitle (Blu-ray format): a white box low in the picture, shown from 0 to 9 s
   const sup = path.join(dir, 's.sup');
   fs.writeFileSync(sup, pgsBox({ width: 640, height: 360, x: 120, y: 280, w: 400, h: 60, until: 9 }));
@@ -104,5 +106,5 @@ test('with FFmpeg: a picture subtitle is burned in and can be seen in the pictur
     const burned = await brightness(q.decide(probe, quality, {}, { burn: { n: 0 } }));
     assert.ok(plain < 3, `black picture without subtitle (${plain})`);
     assert.ok(burned > plain + 2, `the subtitle text shows in the picture (${plain} -> ${burned})`);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); }
 });

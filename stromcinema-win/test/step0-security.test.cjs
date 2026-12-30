@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const access = require('../server/access.cjs');
@@ -118,6 +119,6 @@ test('server: films by id, no file paths, no TMDB key, settings only on this PC'
     assert.equal(await hostStatus('evil.example.com'), 403, 'DNS rebinding host refused');
   } finally {
     await srv.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await removeTempDir(dir);
   }
 });

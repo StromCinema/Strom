@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const cloudMod = require('../server/cloud.cjs');
@@ -51,7 +52,7 @@ test('the server: the welcome box points at /app/, Settings knows /app/ and the 
       const wel = await (await fetch(`${base}/welcome`)).text();
       assert.match(wel, /id="privacyLink"[^>]*>Privacy policy</);
       assert.doesNotThrow(() => new Function(wel.slice(wel.lastIndexOf('<script>') + 8, wel.lastIndexOf('</script>'))));
-    } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+    } finally { await srv.close(); await new Promise((r) => setTimeout(r, 50)); await removeTempDir(dir); }
   }
 });
 
@@ -80,5 +81,5 @@ test('Player only: its settings page links to the privacy policy, and only Strø
     assert.deepEqual(windows[0].open({ url: s.privacyUrl }), { action: 'deny' });
     assert.deepEqual(windows[0].open({ url: 'https://evil.example/' }), { action: 'deny' });
     assert.deepEqual(opened, [s.privacyUrl]);
-  } finally { await p.shell.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await p.shell.close(); await removeTempDir(dir); }
 });

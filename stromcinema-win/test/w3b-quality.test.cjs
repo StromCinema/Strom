@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -117,5 +118,5 @@ test('with FFmpeg: 1080p→720p H.264, HDR HEVC→normal colours, HEVC copied as
     assert.deepEqual([vc.codec_name, vc.codec_tag_string], ['hevc', 'hvc1'], 'HEVC untouched, tagged for browsers');
     assert.match(live.playlistText(c.st.sessionId), /init\.mp4/);
     live.stop(c.st.sessionId);
-  } finally { live.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await removeTempDir(dir); }
 });

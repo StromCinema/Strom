@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -34,5 +35,5 @@ test('with FFmpeg: reading, then converting with an estimate that counts down, t
     assert.ok(conv.length > 0, 'an estimate was given');
     for (const p of conv) { assert.ok(p.etaSec >= 1 && p.etaSec < 60, JSON.stringify(p)); assert.ok(p.pct >= 0 && p.pct <= 100); }
     assert.ok(conv[conv.length - 1].pct >= conv[0].pct, 'the bar moves forward');
-  } finally { live.close(); await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await removeTempDir(dir); }
 });

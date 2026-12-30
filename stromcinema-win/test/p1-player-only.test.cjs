@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
@@ -132,7 +133,7 @@ test('choosing a server: a bad address and a dead one are explained; a real one 
 
     const s = await (await fetch(shell.origin + '/api/player')).json();
     assert.equal(s.server, real.host); assert.equal(s.serverName, 'Strøm-KONTOR'); assert.equal(s.mpvPath, 'C:\\mpv\\mpv.exe');
-  } finally { await shell.close(); await real.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await shell.close(); await real.close(); await removeTempDir(dir); }
 });
 
 test('this PC\'s settings: mpv and passthrough are saved; switching to a server mode saves it and restarts', { skip: !hasExpress && 'run npm install first' }, async () => {
@@ -157,7 +158,7 @@ test('this PC\'s settings: mpv and passthrough are saved; switching to a server 
     await post('/api/player/change');
     await new Promise((res) => setImmediate(res));
     assert.equal(changes.length, 1);
-  } finally { await shell.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await shell.close(); await removeTempDir(dir); }
 });
 
 test('the local part answers only this PC and only its own pages (not the server\'s shelf, not web pages)', { skip: !hasExpress && 'run npm install first' }, async () => {
@@ -180,7 +181,7 @@ test('the local part answers only this PC and only its own pages (not the server
       });
       assert.equal(reached, false);
     }
-  } finally { await shell.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { await shell.close(); await removeTempDir(dir); }
 });
 
 test('the two pages: what they show, and their scripts are valid', () => {
@@ -238,7 +239,7 @@ async function runPlayer(config, extra = {}) {
     findFfmpeg: () => null, browse: async () => [], lanAddress: () => '127.0.0.1',
     shellOpts: { log: () => {} }, ...extra,
   });
-  return { dir, fe, created, playerOpts: () => playerOpts, played, done: async () => { await created.shell.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } };
+  return { dir, fe, created, playerOpts: () => playerOpts, played, done: async () => { await created.shell.close(); await removeTempDir(dir); } };
 }
 
 test('first start as a player: the window shows "Find your Strøm server"; picking one shows that server\'s shelf', { skip: !hasExpress && 'run npm install first' }, async () => {
@@ -357,5 +358,5 @@ test('Live TV in mpv: channels that played are told to the chosen server too (an
     asked.length = 0;
     await mk(() => '192.168.0.123:5000').play({ live: { base: '10.0.0.66:5000', channels: [ch(1), ch(2)], index: 0 } });
     assert.ok(!asked.some((u) => u.includes('/api/livetv/seen/')), 'another address is not told anything');
-  } finally { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { global.fetch = realFetch; await removeTempDir(dir); }
 });

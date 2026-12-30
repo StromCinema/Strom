@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -168,5 +169,5 @@ test('with FFmpeg: a real library – tags, covers from the folder and from the 
     const again = createMusic({ getConfig: () => ({}), baseDir: dir, findFfmpeg: async () => 'ffmpeg', categories: () => [{ id: 'c-music', name: 'Music', type: 'music' }], foldersOf: () => [lib] });
     assert.equal(again.view('c-music').albums.length, 2);
     assert.equal(again._queue.length, 0);
-  } finally { music.stop(); srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { music.stop(); await new Promise((resolve) => srv.close(resolve)); await removeTempDir(dir); }
 });

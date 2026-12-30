@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const wp = require('../server/web-push.cjs');
@@ -53,7 +54,7 @@ test('only the push services of the big browsers are accepted, with a real key a
   assert.equal(wp.checkSubscription(null), null);
 });
 
-test('the server makes its own VAPID keys once; the token is signed by them, for that push service, for 12 hours', () => {
+test('the server makes its own VAPID keys once; the token is signed by them, for that push service, for 12 hours', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-vapid-'));
   try {
     const v = wp.loadVapid(dir);
@@ -70,7 +71,7 @@ test('the server makes its own VAPID keys once; the token is signed by them, for
     assert.match(claims.sub, /^mailto:/);
     const pub = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: wp.b64u(u(v.publicKey).subarray(1, 33)), y: wp.b64u(u(v.publicKey).subarray(33)) }, format: 'jwk' });
     assert.ok(crypto.verify('sha256', Buffer.from(`${m[1]}.${m[2]}`), { key: pub, dsaEncoding: 'ieee-p1363' }, u(m[3])));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTempDir(dir); }
 });
 
 test('sending: the right headers, a body only the phone can read, and what the push service answers', async () => {
@@ -90,7 +91,7 @@ test('sending: the right headers, a body only the phone can read, and what the p
     assert.equal(await wp.send(sub, {}, v, { fetchImpl: async () => ({ status: 404 }) }), 'gone');
     assert.equal(await wp.send(sub, {}, v, { fetchImpl: async () => ({ status: 500 }) }), 'failed');
     assert.equal(await wp.send(sub, {}, v, { fetchImpl: async () => { throw new Error('offline'); } }), 'failed');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTempDir(dir); }
 });
 
 test('the server: only the approver phone may turn them on; a pair request and a friend request reach the phone, encrypted', async () => {
@@ -154,7 +155,7 @@ test('the server: only the approver phone may turn them on; a pair request and a
     srv.webDevices.setPush(myId, wp.checkSubscription(p.sub));
     srv.webDevices.setApprover(myId, false);
     assert.equal(srv.webDevices.pushTargets().length, 0);
-  } finally { await srv.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await srv.close(); await removeTempDir(dir); }
 });
 
 test('the tunnel lets the phone reach its notification settings, nothing more', () => {

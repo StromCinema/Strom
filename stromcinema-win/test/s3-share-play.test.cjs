@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -44,8 +45,9 @@ test('the viewer\'s server: a live session on the friend\'s server becomes an ad
 const has = (cmd) => { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const skip = !(has('ffmpeg') && has('ffprobe')) && 'needs ffmpeg and ffprobe on PATH';
 
-test('with FFmpeg: a friend\'s playback follows Remote quality, and only that friend can seek or stop it', { skip, timeout: 180_000 }, async () => {
+test('with FFmpeg: a friend\'s playback follows Remote quality, and only that friend can seek or stop it', { skip, timeout: 180_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strom-fplay-'));
+  t.after(() => removeTempDir(dir));
   const media = path.join(dir, 'Movies');
   fs.mkdirSync(media);
   const film = path.join(media, 'Testfilm.2020.1080p.mkv');
@@ -99,7 +101,7 @@ test('with FFmpeg: a friend\'s playback follows Remote quality, and only that fr
     await call('delete /api/tv/live/:sessionId', { params: { sessionId: seek.body.sessionId } });
     assert.equal(api.sessionPeer(seek.body.sessionId), '');
     await call('delete /api/tv/live/:sessionId', { params: { sessionId: own.body.sessionId } });
-  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { api.stopLibraryCheck(); for (const sid of api.liveSessionIds()) api.stopLive(sid, 'test cleanup'); }
 });
 
 test('through the direct connection: start (POST with body) and stop (DELETE) reach the owner only when allowed', async () => {

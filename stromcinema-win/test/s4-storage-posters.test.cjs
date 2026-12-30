@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
@@ -13,9 +14,8 @@ const storage = require('../server/storage.cjs');
 const has = (cmd) => { try { execFileSync(cmd, ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } };
 const skipFf = !(has('ffmpeg') && has('ffprobe')) && 'needs ffmpeg and ffprobe on PATH';
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `strom-${name}-`));
-const rm = (d) => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch { /* Windows may still hold it */ } };
 
-test('a folder for temporary files: a whole path, created if missing, Strøm must be able to write there', () => {
+test('a folder for temporary files: a whole path, created if missing, Strøm must be able to write there', async () => {
   const base = tmp('st-check');
   try {
     assert.equal(storage.checkFolder('').ok, true, 'empty = the standard folder');
@@ -34,7 +34,7 @@ test('a folder for temporary files: a whole path, created if missing, Strøm mus
     assert.equal(r.dir, base);
     assert.match(r.problem, /could not be used/);
     assert.equal(storage.resolveTempDir({}, base).dir, base);
-  } finally { rm(base); }
+  } finally { await removeTempDir(base); }
 });
 
 test('what the parts take, and clearing: a film playing now is left alone, your data is never touched', async () => {
@@ -60,7 +60,7 @@ test('what the parts take, and clearing: a film playing now is left alone, your 
     assert.ok(!fs.existsSync(path.join(t, 'live-transcode', 'old-session')));
     assert.ok(fs.existsSync(path.join(data, 'data', 'custom-posters', 'win-a.jpg')));
     assert.ok(fs.existsSync(path.join(data, 'strom-config.json')));
-  } finally { rm(data); rm(t); }
+  } finally { await Promise.all([removeTempDir(data), removeTempDir(t)]); }
 });
 
 test('the direct connection and friends may fetch a poster with its version (?c=)', () => {
@@ -168,5 +168,5 @@ test('the server: temporary files in the chosen folder; own posters replace TMDB
     assert.match(html, /Clear temporary files/);
     assert.match(html, /D:\\StromTemp/);
     for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new vm.Script(m[1]), 'a script on the settings page');
-  } finally { await srv.close(); rm(dir); }
+  } finally { await srv.close(); await removeTempDir(dir); }
 });

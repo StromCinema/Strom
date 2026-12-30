@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -124,5 +125,5 @@ test('mpv thumbnails: a sheet becomes raw BGRA at the screen\'s size; off on the
   await new Promise((r) => setTimeout(r, 100));
   off.stop();
   assert.equal(sent, false);
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTempDir(tmp);
 });

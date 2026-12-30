@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -131,7 +132,7 @@ test('with FFmpeg: an LG Dolby Vision session has pieces marked as Dolby Vision 
       live.stop(st.sessionId);
     }
     assert.equal(live.masterText('00000000-0000-0000-0000-000000000000'), null);
-  } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await sleep(1700); await removeTempDir(dir); }
 });
 
 test('with FFmpeg: a Dolby Vision session pauses FFmpeg 3 minutes ahead of the TV and resumes at 2 minutes', { skip: missingFixtures(P8) || skip || (process.platform !== 'linux' && 'uses SIGSTOP and /proc (Linux)'), timeout: 120_000 }, async () => {
@@ -172,7 +173,7 @@ test('with FFmpeg: a Dolby Vision session pauses FFmpeg 3 minutes ahead of the T
     live.stop(st.sessionId);
     for (let i = 0; i < 200 && stateOf(pid) !== '?' && stateOf(pid) !== 'Z'; i++) await sleep(100);
     assert.ok(['?', 'Z'].includes(stateOf(pid)), 'FFmpeg has ended');
-  } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await sleep(1700); await removeTempDir(dir); }
 });
 
 test('with FFmpeg: the TV API sends Dolby Vision only when the LG app asks and the setting is on; Samsung gets profile 5 in normal colours', { skip: missingFixtures(P8, P5, P7) || skip, timeout: 240_000 }, async () => {
@@ -242,5 +243,5 @@ test('with FFmpeg: the TV API sends Dolby Vision only when the LG app asks and t
     const sam8 = await call('post /api/tv/live/:id/start', { params: { id: eight }, body: { audioTrack: 0, dv: 'sdr' } });
     assert.equal(sam8.body.video, undefined);
     await call('delete /api/tv/live/:sessionId', { params: { sessionId: sam8.body.sessionId } });
-  } finally { await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { api.stopLibraryCheck(); for (const sid of api.liveSessionIds()) api.stopLive(sid, 'test cleanup'); await sleep(1700); await removeTempDir(dir); }
 });

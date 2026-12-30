@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { removeTempDir } = require('./temp-cleanup.cjs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -131,7 +132,7 @@ test('with FFmpeg + dovi_tool: a profile 7 film reaches the TV as profile 8.1, w
     // chunks are deleted as they are used
     assert.deepEqual(fs.readdirSync(sdir).filter((f) => /\.hevc$/.test(f)), []);
     live.stop(st.sessionId);
-  } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await sleep(1700); await removeTempDir(dir); }
 });
 
 test('with FFmpeg + dovi_tool: a seek starts on the keyframe before, with sound in step; pausing pauses the FFmpeg that reads the film', { skip: skip || (process.platform !== 'linux' && 'uses SIGSTOP and /proc (Linux)'), timeout: 240_000 }, async () => {
@@ -165,5 +166,5 @@ test('with FFmpeg + dovi_tool: a seek starts on the keyframe before, with sound 
     let alive = true;
     try { process.kill(calls[0][1], 0); } catch { alive = false; }
     if (alive) { const st2 = fs.readFileSync(`/proc/${calls[0][1]}/stat`, 'utf8').split(') ')[1][0]; assert.equal(st2, 'Z', 'reading FFmpeg has ended'); }
-  } finally { live.close(); await sleep(1700); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  } finally { live.close(); await sleep(1700); await removeTempDir(dir); }
 });
