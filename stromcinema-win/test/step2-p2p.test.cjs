@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const tunnel = require('../server/p2p-tunnel.cjs');
-const { createP2P, peersList, wrapChannel } = require('../server/p2p.cjs');
+const { createP2P, wrapChannel } = require('../server/p2p.cjs');
 const { channelPair, fakeNdc, fakeHub, fakeOwnerServer } = require('./p2p-fakes.cjs');
 
 const FILM = crypto.randomBytes(300 * 1024 + 123);
@@ -58,9 +58,9 @@ test('tunnel: whole film, a range (seeking), a refused address, cancel', async (
   } finally { await owner.close(); }
 });
 
-function server(hub, ndc, id, cfg, port) {
+function server(hub, ndc, id, cfg, port, shareAccess) {
   const cloud = { status: () => ({ enabled: true, id }), authHeaders: () => ({ Authorization: 'Bearer secret-' + id }), reconfigure() {} };
-  return createP2P({ getConfig: () => cfg, cloud, getPort: () => port, log: quiet, ndc, WebSocketImpl: hub.FakeWebSocket });
+  return createP2P({ getConfig: () => cfg, cloud, getPort: () => port, log: quiet, ndc, WebSocketImpl: hub.FakeWebSocket, shareAccess });
 }
 // wait until every server given is connected to the (fake) Strøm cloud; a slow PC may need more than a few ms
 const settle = async (...servers) => {
@@ -73,7 +73,15 @@ test('two servers: handshake through Strøm cloud, then library and film directl
   const hub = fakeHub(), ndc = fakeNdc();
   const ownerSrv = await fakeOwnerServer(FILM);
   const ownerCfg = { cloudUrl: 'https://cloud.test', p2pTestPeers: 'SC-0000000A' };
-  const owner = server(hub, ndc, 'SC-0000000B', ownerCfg, ownerSrv.port);
+  // The old config deliberately contains a stale developer ID. Only the injected
+  // sharing permission is authoritative. Use a transport fixture for raw bytes
+  // and bandwidth; the real category filter is covered in the Sharing tests.
+  let approved = true;
+  const shareAccess = {
+    allowed: (id) => approved && id === 'SC-0000000A',
+    filter: (_id, p) => p === '/api/tv/library' || p === FILM_PATH || p === '/__bench?bytes=100000',
+  };
+  const owner = server(hub, ndc, 'SC-0000000B', ownerCfg, ownerSrv.port, shareAccess);
   const viewer = server(hub, ndc, 'SC-0000000A', { cloudUrl: 'https://cloud.test' }, 1);
   owner.start(); viewer.start();
   await settle(owner, viewer);
@@ -85,21 +93,22 @@ test('two servers: handshake through Strøm cloud, then library and film directl
     assert.ok((await readAll(film.body)).equals(FILM.subarray(0, 10000)));
     assert.equal(viewer.status().peers.length, 1, 'one connection, reused');
     assert.equal(hub.online.size, 2);
+    assert.equal((await viewer.fetchRemote('SC-0000000B', '/api/tv/categories')).status, 403, 'legacy test ID cannot bypass the sharing filter');
 
     const speed = await viewer.speedTest('SC-0000000B', 100000);
     assert.equal(speed.bytes, 100000);
     assert.ok(speed.mbps > 0);
     assert.equal(speed.route, 'host → host');
 
-    ownerCfg.p2pTestPeers = '';   // the owner removes the viewer: the next request is refused at once
+    approved = false;   // revocation applies even when the obsolete developer ID remains in config
     const refused = await viewer.fetchRemote('SC-0000000B', '/api/tv/library');
     assert.equal(refused.status, 403);
   } finally { owner.stop(); viewer.stop(); await ownerSrv.close(); }
 });
 
-test('not on the allowed list: the handshake is refused', async () => {
+test('a legacy developer ID without Sharing approval cannot connect', async () => {
   const hub = fakeHub(), ndc = fakeNdc();
-  const owner = server(hub, ndc, 'SC-0000000B', { cloudUrl: 'https://c', p2pTestPeers: 'SC-0000000C' }, 1);
+  const owner = server(hub, ndc, 'SC-0000000B', { cloudUrl: 'https://c', p2pTestPeers: 'SC-0000000A' }, 1);
   const viewer = server(hub, ndc, 'SC-0000000A', { cloudUrl: 'https://c' }, 1);
   owner.start(); viewer.start();
   await settle(owner, viewer);
@@ -118,7 +127,7 @@ test('the other server is offline: clear message', async () => {
 
 test('the networks do not allow a direct connection: clear message (no relay)', async () => {
   const hub = fakeHub(), ndc = fakeNdc({ connectable: false });
-  const owner = server(hub, ndc, 'SC-0000000B', { cloudUrl: 'https://c', p2pTestPeers: 'SC-0000000A' }, 1);
+  const owner = server(hub, ndc, 'SC-0000000B', { cloudUrl: 'https://c' }, 1, { allowed: (id) => id === 'SC-0000000A', filter: () => false });
   const viewer = server(hub, ndc, 'SC-0000000A', { cloudUrl: 'https://c' }, 1);
   owner.start(); viewer.start();
   await settle(owner, viewer);
@@ -132,11 +141,6 @@ test('without node-datachannel: direct connections are simply off', async () => 
   assert.equal(p.status().available, false);
   await assert.rejects(p.fetchRemote('SC-0000000B', '/api/tv/library'), /not available/);
   p.stop();
-});
-
-test('allowed-list parsing', () => {
-  assert.deepEqual(peersList({ p2pTestPeers: 'sc-0000000a, SC-0000000B;junk  SC-12' }), ['SC-0000000A', 'SC-0000000B']);
-  assert.deepEqual(peersList({}), []);
 });
 
 test('flow control: a slow player never gets more than the window ahead, and a second request still works', async () => {
