@@ -83,3 +83,28 @@ test('Player only: its settings page links to the privacy policy, and only Strø
     assert.deepEqual(opened, [s.privacyUrl]);
   } finally { await p.shell.close(); await removeTempDir(dir); }
 });
+
+test('both Cloud panels link to the public security documentation; only that exact external link is allowed', () => {
+  const url = 'https://github.com/StromCinema/Strom#str%C3%B8m-cloud--security--privacy';
+  const welcome = require('../server/welcome.cjs').WELCOME_HTML;
+  const server = fs.readFileSync(path.join(__dirname, '../server/strom-server.cjs'), 'utf8');
+  for (const html of [welcome, server]) {
+    assert.ok(html.includes('href="' + url + '" target="_blank" rel="noopener noreferrer"'));
+  }
+  const main = fs.readFileSync(path.join(__dirname, '../main.cjs'), 'utf8');
+  const sec = main.slice(main.indexOf('function secure(w) {'), main.indexOf('function createMainWindow'));
+  const opened = [];
+  let handler;
+  require('node:vm').runInNewContext(sec + '\nsecure(w);', {
+    w: { webContents: { setWindowOpenHandler: fn => { handler = fn; } } },
+    srv: { getConfig: () => ({ cloudUrl: '' }) },
+    shell: { openExternal: u => opened.push(u) },
+    require: () => cloudMod,
+    guardNavigation: () => {},
+  });
+  assert.equal(handler({ url }).action, 'deny');
+  handler({ url: 'https://github.com/StromCinema/other' });
+  handler({ url: 'https://github.com.evil.example/StromCinema/Strom' });
+  handler({ url: 'file:///C:/Windows/system32/calc.exe' });
+  assert.deepEqual(opened, [url]);
+});

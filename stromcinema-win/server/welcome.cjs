@@ -35,6 +35,8 @@ h1{font-size:28px;margin:0 0 8px}.lead{color:#9b91b5;margin:0 0 24px;line-height
 .choice{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;padding:18px 20px;border:1px solid #2e2450;border-radius:14px;background:#130e26;cursor:pointer}
 .choice b{display:block;font-size:18px;margin-bottom:6px}.choice small{color:#b3a8d4;line-height:1.5;font-size:15px;display:block}
 .choice input{width:24px;height:24px;accent-color:#6c48ec;cursor:pointer}.choice:has(input:disabled){opacity:.55;cursor:default}
+.cloud-note{font-size:14px;line-height:1.45;color:#b3a8d4;margin:0 0 16px}.cloud-note strong{color:#f5f0ff}.cloud-note a{color:#b9a8ff}
+#vCloud .lead{margin-bottom:16px}#vCloud .choice{padding:14px 18px}
 .cloud-status{color:#9fe3a0;background:#172b25;border-radius:10px;padding:12px 16px;margin:0 0 16px;font-weight:600}
 #cloudError{color:#ffb6b6;margin:10px 0}
 .note{color:#7d7399;font-size:14px;margin:18px 2px 0}
@@ -63,13 +65,13 @@ button.primary{background:#6c48ec}button:focus-visible{outline:3px solid #b9a8ff
 
 <section id="vCloud" hidden>
 <h1>Strøm Cloud</h1>
-<p class="lead">Choose how you want to use Strøm outside your home.</p>
+<p class="lead">Enjoy your movie library wherever you are and share it with friends and family.</p>
 <div class="choices">
-<label class="choice"><span><b>Remote access</b><small>Enable Strøm Web, shared movie info and sharing with approved friends. Films are streamed directly from your PC.</small></span><input id="remoteAccess" type="checkbox"></label>
-<label class="choice"><span><b>Automatic port forwarding</b><small>Allow Strøm to open the UDP ports required for direct connections using UPnP.</small></span><input id="automaticForwarding" type="checkbox" disabled></label>
+<label class="choice"><span><b>Remote access</b><small>Watch away from home with Strøm Web and share with friends you approve. Films stream directly from your PC over an encrypted connection. Shared movie info is included.</small></span><input id="remoteAccess" type="checkbox"></label>
+<label class="choice"><span><b>Automatic port forwarding</b><small>Let Strøm configure compatible routers automatically using UPnP, opening the UDP ports for direct connections without manual network setup.</small></span><input id="automaticForwarding" type="checkbox" disabled></label>
 </div>
 <p class="cloud-status" id="cloudChoiceStatus" role="status">Local network only</p>
-<p class="lead">You can change these options at any time in Settings. With Cloud off, add your own TMDB key to fetch movie info and covers.</p>
+<p class="cloud-note"><strong>You're always in control.</strong> You choose who can access your library remotely. Your movies are not stored in the cloud. Change these options at any time in Settings. With Cloud off, add your own TMDB key for movie info and covers. <a href="https://github.com/StromCinema/Strom#str%C3%B8m-cloud--security--privacy" target="_blank" rel="noopener noreferrer">Learn more about security and privacy</a>.</p>
 <div class="btns"><button class="primary" id="continueCloud">Continue</button><button id="backMode">Back</button></div>
 <p id="cloudError" role="alert" hidden></p>
 </section>
