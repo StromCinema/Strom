@@ -12,9 +12,10 @@ let win = null, settingsWin = null, welcomeWin = null, srv = null, player = null
 const origin = () => `http://127.0.0.1:${srv.port}`;
 
 function secure(w) {
-  // links to the Strøm website (Strøm Web, the privacy policy) open in the browser; nothing else opens a window
+  // Strøm website links and the exact public security documentation link open in the browser; nothing else opens a window
   w.webContents.setWindowOpenHandler(({ url } = {}) => {
-    if (srv && require('./server/cloud.cjs').isSiteUrl(url, srv.getConfig().cloudUrl)) shell.openExternal(url);
+    if (url === 'https://github.com/StromCinema/Strom#str%C3%B8m-cloud--security--privacy') shell.openExternal(url);
+    else if (srv && require('./server/cloud.cjs').isSiteUrl(url, srv.getConfig().cloudUrl)) shell.openExternal(url);
     return { action: 'deny' };
   });
   guardNavigation(w.webContents, (url) => isAllowedOrigin(url, [origin()]));
