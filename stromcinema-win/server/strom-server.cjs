@@ -355,7 +355,10 @@ function start(opts = {}) {
     if (Array.isArray(b.categories)) {
       config.categories = categories.getCategories({ categories: b.categories }).filter((c) => !c.locked).map((c) => ({ id: c.id, name: c.name, type: c.type }));
     }
-    if (Array.isArray(b.folders)) config.libraryPaths = categories.cleanFolders(b.folders, categoryList(), config.libraryPaths);
+    if (Array.isArray(b.folders)) {
+      config.libraryPaths = categories.cleanFolders(b.folders, categoryList(), config.libraryPaths);
+      if (config.libraryPaths.length) delete config.demoUntilConfigured;
+    }
     if (typeof b.tmdbApiKey === 'string' && b.tmdbApiKey.trim()) config.tmdbApiKey = b.tmdbApiKey.trim(); // empty = keep the saved key
     if (b.clearTmdbKey === true) config.tmdbApiKey = '';
     if (['auto', 'cloud', 'own'].includes(b.tmdbSource)) config.tmdbSource = b.tmdbSource;
@@ -401,10 +404,15 @@ function start(opts = {}) {
     if (!welcome.MODES.includes(mode) || (mode === 'player' && !welcome.PLAYER_READY)) return res.status(400).json({ error: 'unknown mode' });
     const b = req.body;
     const hasRemoteChoice = b.remoteAccess !== undefined || b.automaticForwarding !== undefined;
+    if (b.firstUse !== undefined && (mode === 'player' || !['demo', 'setup'].includes(b.firstUse))) {
+      return res.status(400).json({ error: 'Choose demo or setup.' });
+    }
+    const firstStart = !welcome.modeOf(config);
     if (mode !== 'player' && hasRemoteChoice && !cloudMod.applyRemoteChoice(config, b.remoteAccess, b.automaticForwarding)) {
       return res.status(400).json({ error: 'Choose remote access and automatic port forwarding.' });
     }
     config.mode = mode; config.serverOnly = mode === 'server';
+    if (firstStart && b.firstUse === 'demo' && !(config.libraryPaths || []).length) config.demoUntilConfigured = true;
     saveConfig();
     if (mode !== 'player' && hasRemoteChoice) syncCloud();
     res.json({ ok: true, mode });

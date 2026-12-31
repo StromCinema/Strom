@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { modeOf, MODES, WELCOME_HTML } = require('../server/welcome.cjs');
+const { modeOf, MODES, WELCOME_HTML, startsInDemo } = require('../server/welcome.cjs');
 
 test('modes: a new install has not chosen yet; older installs keep how they ran', () => {
   assert.equal(modeOf({ libraryPaths: [] }), '', 'first start: ask');
@@ -19,7 +19,7 @@ test('modes: the welcome page has the three choices and the Strøm Web box', () 
   assert.match(WELCOME_HTML, /\/api\/welcome\/web-seen/);
 });
 
-test('welcome defers consent until Continue, forwards only with explicit permission, and skips Cloud for player-only', async () => {
+test('welcome saves choices only after demo or setup, forwards only with explicit permission, and skips Cloud for player-only', async () => {
   const vm = require('node:vm');
   async function run() {
     const ids = {};
@@ -43,7 +43,10 @@ test('welcome defers consent until Continue, forwards only with explicit permiss
   assert.equal(a.el('automaticForwarding').disabled, true);
   assert.equal(a.saved.length, 0);
   await a.el('continueCloud').onclick();
-  assert.deepEqual(a.saved, [{ mode: 'both', remoteAccess: false, automaticForwarding: false }]);
+  assert.equal(a.el('vStart').hidden, false);
+  assert.equal(a.saved.length, 0, 'no save or network setup before final choice');
+  await a.el('tryDemo').onclick();
+  assert.deepEqual(a.saved, [{ mode: 'both', remoteAccess: false, automaticForwarding: false, firstUse: 'demo' }]);
   assert.deepEqual(a.done, ['both']);
   const b = await run();
   b.modes.find(x=>x.dataset.mode==='server').onclick();
@@ -52,9 +55,43 @@ test('welcome defers consent until Continue, forwards only with explicit permiss
   assert.equal(b.el('automaticForwarding').checked, false);
   b.el('automaticForwarding').checked = true; b.el('automaticForwarding').onchange();
   await b.el('continueCloud').onclick();
-  assert.deepEqual(b.saved, [{ mode: 'server', remoteAccess: true, automaticForwarding: true }]);
+  b.el('backCloud').onclick();
+  assert.equal(b.el('vCloud').hidden, false);
+  assert.equal(b.el('remoteAccess').checked, true);
+  assert.equal(b.el('automaticForwarding').checked, true);
+  await b.el('continueCloud').onclick();
+  await b.el('startSetup').onclick();
+  assert.deepEqual(b.saved, [{ mode: 'server', remoteAccess: true, automaticForwarding: true, firstUse: 'setup' }]);
+  assert.deepEqual(b.done, ['server']);
   const c = await run();
   await c.modes.find(x=>x.dataset.mode==='player').onclick();
   assert.deepEqual(c.saved, [{ mode: 'player' }]);
   assert.equal(c.el('vCloud').hidden, true);
+  assert.equal(c.el('vStart').hidden, true);
+});
+
+test('demo startup preference applies only before own media folders are configured', () => {
+  assert.equal(startsInDemo({mode: 'both', libraryPaths: []}), false);
+  assert.equal(startsInDemo({mode: 'both', demoUntilConfigured: true, libraryPaths: []}), true);
+  assert.equal(startsInDemo({mode: 'server', demoUntilConfigured: true, libraryPaths: []}), true);
+  assert.equal(startsInDemo({mode: 'both', demoUntilConfigured: true, libraryPaths: ['D:/Films']}), false);
+});
+
+test('Windows opens the demo shelf with a setup action and never opens Settings over the demo on first start', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const read = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+  const main = read('main.cjs');
+  assert.match(main, /startsInDemo\(srv.getConfig\(\)\) \? '\/\?demo=1' : '\/'/);
+  assert.match(main, /else if \(noFolders && !demo\) openSettings\(\)/);
+  assert.match(main, /if \(firstStart && demo\) createMainWindow\(\)/);
+  assert.match(main, /startMode\(mode, true\);[\s\S]*?w.close\(\)/);
+  const srv = read('server/strom-server.cjs');
+  assert.match(srv, /if \(config.libraryPaths.length\) delete config.demoUntilConfigured;/);
+  assert.match(srv, /if \(firstStart && b.firstUse === 'demo' && !\(config.libraryPaths \|\| \[\]\).length\) config.demoUntilConfigured = true;/);
+  const bundleName = read('web/index.html').match(/src="\/assets\/([^"]+\.js)"/)[1];
+  const bundle = read('web/assets/' + bundleName);
+  assert.ok(bundle.includes('desktopDemoStart=Ne&&new URLSearchParams(window.location.search).get(`demo`)===`1`'));
+  assert.ok(bundle.includes('desktopDemoStart?`demo.strom-cinema`'));
+  assert.ok(bundle.includes('children:`Set up my library`'));
+  assert.ok(bundle.includes('window.history.replaceState(null,``,`/`)'));
 });

@@ -15,6 +15,9 @@ function modeOf(config) {
 /** Player only can be chosen (player-main.cjs and player-shell.cjs); false would show it as COMING SOON again */
 const PLAYER_READY = true;
 
+// Keep the demo available on an unconfigured PC, without changing its server mode or adding sample folders.
+const startsInDemo = (config) => config.demoUntilConfigured === true && !(config.libraryPaths || []).length;
+
 const WELCOME_HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Welcome to Strøm</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
@@ -38,7 +41,12 @@ h1{font-size:28px;margin:0 0 8px}.lead{color:#9b91b5;margin:0 0 24px;line-height
 .cloud-note{font-size:14px;line-height:1.45;color:#b3a8d4;margin:0 0 16px}.cloud-note strong{color:#f5f0ff}.cloud-note a{color:#b9a8ff}
 #vCloud .lead{margin-bottom:16px}#vCloud .choice{padding:14px 18px}
 .cloud-status{color:#9fe3a0;background:#172b25;border-radius:10px;padding:12px 16px;margin:0 0 16px;font-weight:600}
-#cloudError{color:#ffb6b6;margin:10px 0}
+#startError{color:#ffb6b6;margin:10px 0}
+.start-options{display:grid;gap:12px}
+.start-option{display:grid;gap:10px;padding:18px 20px;border:1px solid #2e2450;border-radius:14px;background:#130e26}
+.start-option.recommended{border-color:#7656de;background:#211936}
+.start-option h2{font-size:19px;margin:0}.start-option p{color:#b3a8d4;line-height:1.45;margin:0}
+.start-option button{width:100%;margin-top:4px}button:disabled{opacity:.55;cursor:default}
 .note{color:#7d7399;font-size:14px;margin:18px 2px 0}
 .code{display:flex;align-items:center;gap:14px;margin:6px 0 20px;padding:16px 18px;border:1px solid #2e2450;border-radius:14px;background:#130e26}
 .code .k{color:#9b91b5;font-size:14px}.code .v{font-size:26px;font-weight:700;letter-spacing:2px;font-variant-numeric:tabular-nums}
@@ -73,7 +81,18 @@ button.primary{background:#6c48ec}button:focus-visible{outline:3px solid #b9a8ff
 <p class="cloud-status" id="cloudChoiceStatus" role="status">Local network only</p>
 <p class="cloud-note"><strong>You're always in control.</strong> You choose who can access your library remotely. Your movies are not stored in the cloud. Change these options at any time in Settings. With Cloud off, add your own TMDB key for movie info and covers. <a href="https://github.com/StromCinema/Strom#str%C3%B8m-cloud--security--privacy" target="_blank" rel="noopener noreferrer">Learn more about security and privacy</a>.</p>
 <div class="btns"><button class="primary" id="continueCloud">Continue</button><button id="backMode">Back</button></div>
-<p id="cloudError" role="alert" hidden></p>
+</section>
+
+<section id="vStart" hidden>
+<h1>You're ready to get started</h1>
+<p class="lead">Set up your own media library or explore Strøm with our built-in demo collection.</p>
+<div class="start-options">
+<div class="start-option recommended"><h2>Try the demo</h2><p>Explore the movie shelf, browse different layouts and play sample movies. No setup needed.</p><button class="primary" id="tryDemo">Explore Strøm</button></div>
+<div class="start-option"><h2>Set up my library</h2><p>Add your own movie and TV series folders and start building your personal collection.</p><button id="startSetup">Start setup</button></div>
+</div>
+<p class="note">You can set up your library at any time.</p>
+<div class="btns" style="margin-top:12px"><button id="backCloud">Back</button></div>
+<p id="startError" role="alert" hidden></p>
 </section>
 
 <section id="vWeb" hidden>
@@ -117,18 +136,25 @@ const view=(location.hash||'#mode').slice(1);
     let saving=false;
     async function finish(mode, choices){
       if(saving)return;
-      saving=true;next.disabled=true;$('backMode').disabled=true;$('cloudError').hidden=true;
+      saving=true;
+      for(const id of ['continueCloud','backMode','tryDemo','startSetup','backCloud'])$(id).disabled=true;
+      $('startError').hidden=true;
       try{
         const r=await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,...choices})});
         if(!r.ok||!(await r.json()).ok)throw new Error('Could not save your choices.');
         if(desk.welcomeDone)desk.welcomeDone(mode);else window.close();
       }catch(e){
-        saving=false;next.disabled=false;$('backMode').disabled=false;
+        saving=false;
+        for(const id of ['continueCloud','backMode','tryDemo','startSetup','backCloud'])$(id).disabled=false;
         if(mode==='player'){alert('Could not save your choice. Please try again.');return;}
-        $('cloudError').textContent='Could not save your choices. Please try again.';$('cloudError').hidden=false;
+        $('startError').textContent='Could not save your choices. Please try again.';$('startError').hidden=false;
       }
     }
-    next.onclick=()=>finish(selectedMode,{remoteAccess:remote.checked,automaticForwarding:forwarding.checked});
+    const chooseStart=(firstUse)=>finish(selectedMode,{remoteAccess:remote.checked,automaticForwarding:forwarding.checked,firstUse});
+    next.onclick=()=>{$('vCloud').hidden=true;$('vStart').hidden=false;$('tryDemo').focus();};
+    $('tryDemo').onclick=()=>chooseStart('demo');
+    $('startSetup').onclick=()=>chooseStart('setup');
+    $('backCloud').onclick=()=>{$('vStart').hidden=true;$('vCloud').hidden=false;next.focus();};
     $('backMode').onclick=()=>{$('vCloud').hidden=true;$('vMode').hidden=false;document.querySelector('[data-mode='+selectedMode+']').focus();};
     for(const b of document.querySelectorAll('.mode')){
       b.onclick=()=>{
@@ -143,4 +169,4 @@ const view=(location.hash||'#mode').slice(1);
 })();
 </script></body></html>`;
 
-module.exports = { MODES, modeOf, PLAYER_READY, WELCOME_HTML };
+module.exports = { MODES, modeOf, PLAYER_READY, WELCOME_HTML, startsInDemo };
