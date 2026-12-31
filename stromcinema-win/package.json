@@ -1,7 +1,7 @@
 {
   "name": "strom",
   "productName": "Strom",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Strøm – movie shelf with built-in server and mpv playback (Windows)",
   "main": "main.cjs",
   "private": true,
