@@ -14,16 +14,17 @@ function introMode() { try { return localStorage.getItem('strom_intro') || 'on';
 const RETURNED = consumeReturning();            // ms since the film was started, or null on a normal start
 const SAVED = loadLibCache();
 const BACK_TO_SHELF = RETURNED !== null && !!SAVED;
+const DESKTOP_DEMO_START = isDesktop && new URLSearchParams(window.location.search).get('demo') === '1';
 dlog('app', RETURNED !== null ? `START after a film (${Math.round(RETURNED / 1000)} s ago): the app was restarted while it played${SAVED ? '' : ' (no saved library)'}` : 'START (normal launch)');
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => dlog('app', document.hidden ? 'went to the background' : 'back in front'));
 
 export default function App() {
   const [mode] = useState(introMode);            // 'on' | 'silent' | 'off' (from the server setting, remembered here)
-  const [intro, setIntro] = useState(mode !== 'off' && RETURNED === null);
+  const [intro, setIntro] = useState(!DESKTOP_DEMO_START && mode !== 'off' && RETURNED === null);
   const [introFading, setIntroFading] = useState(false);   // the shelf starts loading when the intro begins to fade out, not before
   // screen: 'gate' (find / connect to the server) or 'library' (the shelf)
-  const [screen, setScreen] = useState(BACK_TO_SHELF ? 'library' : 'gate');
-  const [host, setHost] = useState(BACK_TO_SHELF ? SAVED.host : '');
+  const [screen, setScreen] = useState(DESKTOP_DEMO_START || BACK_TO_SHELF ? 'library' : 'gate');
+  const [host, setHost] = useState(DESKTOP_DEMO_START ? DEMO_HOST : BACK_TO_SHELF ? SAVED.host : '');
   const [gateKey, setGateKey] = useState(0);
   const [skipSaved, setSkipSaved] = useState(false);
 
@@ -32,7 +33,7 @@ export default function App() {
       key={host}
       host={host}
       onDemo={() => setHost(DEMO_HOST)}                           // the Windows app: Back → Try the demo
-      onLeaveDemo={async () => setHost(await getSavedServer())}   // … and Back → Back to my library
+      onLeaveDemo={async () => { if (DESKTOP_DEMO_START) window.history.replaceState(null, '', '/'); setHost(await getSavedServer()); }}   // … and Back → Back to my library
       onChangeServer={isDesktop ? openSettings : async () => { await forgetServer(); setSkipSaved(true); setGateKey((k) => k + 1); setScreen('gate'); }}
       onLostServer={() => { setSkipSaved(false); setGateKey((k) => k + 1); setScreen('gate'); }}
       onExit={exitApp}

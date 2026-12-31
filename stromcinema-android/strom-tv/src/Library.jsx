@@ -737,7 +737,7 @@ export default function Library({ host, onChangeServer, onLostServer, onExit, on
           </button>
         </div>
       </header>
-      {isDemo(host) && <p className="demo-credit">{DEMO_CREDIT} · Press Back → {isDesktop ? 'Back to my library' : 'Connect to my server'} to use your own films</p>}
+      {isDemo(host) && <p className="demo-credit">{DEMO_CREDIT} · Press Back → {isDesktop ? 'Back to my library' : 'Connect to my server'} to use your own films{isDesktop && <button type="button" className="btn" style={{pointerEvents:'auto',marginLeft:'1em',minHeight:'1.8rem',padding:'0 .7rem',fontSize:'inherit'}} onClick={onChangeServer}>Set up my library</button>}</p>}
 
       {isLive ? (
         <LiveTv payload={payload} active={z === 'shelf'} keysRef={liveKeys} canType={isDesktop} onTabs={() => setZone('tabs')} onLeave={() => setDialog(true)} onPlay={playLiveList} onFavorite={favoriteLive} onReload={() => load()} />

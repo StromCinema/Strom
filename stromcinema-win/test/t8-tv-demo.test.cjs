@@ -40,7 +40,7 @@ test('the demo is in the TV apps', { skip: !APPS.length && 'the app sources are 
     const app = src('App.jsx');
     assert.match(app, /key=\{host\}/, d + ': a fresh shelf when switching to and from the demo');
     assert.match(app, /onDemo=\{\(\) => setHost\(DEMO_HOST\)\}/, d);
-    assert.match(app, /onLeaveDemo=\{async \(\) => setHost\(await getSavedServer\(\)\)\}/, d);
+    assert.match(app, /onLeaveDemo=\{async \(\) => (?:\{[^\n]*? )?setHost\(await getSavedServer\(\)\)(?:; \})?\}/, d);
     const natives = fs.readdirSync(path.join(d, 'src')).filter((f) => /^native(\.[a-z]+)?\.js$/.test(f));
     for (const f of natives) assert.match(src(f), /export function demoVideoUrl\(file\)/, `${d}: ${f}`);
   }

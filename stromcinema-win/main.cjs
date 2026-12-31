@@ -32,7 +32,15 @@ function createMainWindow() {
     if (input.type === 'keyDown' && input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
   });
   win.on('closed', () => { win = null; });
-  win.loadURL(origin() + '/');
+  win.loadURL(origin() + (require('./server/welcome.cjs').startsInDemo(srv.getConfig()) ? '/?demo=1' : '/'));
+}
+
+function refreshShelf() {
+  if (!win) return;
+  if (new URL(win.webContents.getURL() || origin()).searchParams.get('demo') === '1' &&
+      !require('./server/welcome.cjs').startsInDemo(srv.getConfig())) {
+    win.loadURL(origin() + '/');
+  } else win.webContents.reloadIgnoringCache();
 }
 
 function openSettings() {
@@ -46,11 +54,11 @@ function openSettings() {
     settingsWin = null;
     maybeWebIntro();
     try { await fetch(origin() + '/api/tv/refresh', { method: 'POST' }); } catch { /* ignore */ }
-    if (win) win.webContents.reloadIgnoringCache();
+    refreshShelf();
   });
   // apply shelf-look changes right away when Save is pressed (no need to close the settings window)
   settingsWin.webContents.session.webRequest.onCompleted({ urls: ['*://*/api/tv/settings'] }, (d) => {
-    if (d.method === 'POST' && win) win.webContents.reloadIgnoringCache();
+    if (d.method === 'POST' && win) refreshShelf();
   });
   settingsWin.loadURL(origin() + '/setup');
 }
@@ -94,12 +102,16 @@ async function maybeWebIntro() {
 }
 
 // Start the windows that fit how this PC is used.
-function startMode(mode) {
+function startMode(mode, firstStart = false) {
   // Player only runs without the server: start Strøm again, and main.cjs hands over to player-main.cjs
   if (mode === 'player') { app.relaunch(); app.exit(0); return; }
   const noFolders = !((srv.getConfig().libraryPaths || []).length);
-  if (mode === 'server') { if (!tray) createTray(); if (noFolders) openSettings(); }
-  else { createMainWindow(); if (noFolders) openSettings(); }   // 'both'
+  const demo = require('./server/welcome.cjs').startsInDemo(srv.getConfig());
+  if (mode === 'server') {
+    if (!tray) createTray();
+    if (firstStart && demo) createMainWindow();  // preview the shelf once; later starts stay in the tray
+    else if (noFolders && !demo) openSettings();
+  } else { createMainWindow(); if (noFolders && !demo) openSettings(); }   // 'both'
 }
 
 // the home-network address (Wi-Fi / Ethernet), never a VirtualBox / VPN adapter – see server/lan.cjs
@@ -197,9 +209,11 @@ app.whenReady().then(async () => {
   });
   ipcMain.on('strom-settings', () => openSettings());
   ipcMain.on('strom-welcome-done', (e, mode) => {
-    const w = welcomeWin; if (w) w.firstStart = false;
-    if (w) w.close();
-    startMode(mode);
+    const w = welcomeWin;
+    if (!w || e.sender !== w.webContents || !w.firstStart || mode !== modeNow()) return;
+    w.firstStart = false;
+    startMode(mode, true);  // create the next window/tray before closing the welcome window
+    if (mode !== 'player') w.close();
   });
   ipcMain.on('strom-welcome-close', () => { if (welcomeWin) welcomeWin.close(); });
   ipcMain.on('strom-web-intro', () => openWelcome('web'));
