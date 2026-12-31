@@ -83,7 +83,7 @@ const savedMode = (dataDir) => require('./server/welcome.cjs').modeOf(readSavedC
 let webIntroTries = 0;
 async function maybeWebIntro() {
   const cfg = srv.getConfig();
-  if (cfg.webIntroSeen || welcomeWin || modeNow() === 'player' || !(cfg.libraryPaths || []).length) return;
+  if (!cfg.cloudUrl || cfg.webIntroSeen || welcomeWin || modeNow() === 'player' || !(cfg.libraryPaths || []).length) return;
   try {
     const s = await (await fetch(origin() + '/api/welcome')).json();
     if (s.id && s.webUrl) { openWelcome('web'); return; }

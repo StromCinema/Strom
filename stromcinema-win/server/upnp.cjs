@@ -85,6 +85,8 @@ function isSharedAddress(ip) {
 
 function createUpnp({ log = console, discoverOpts } = {}) {
   let svc = null, mapped = [], renewTimer = null, state = { state: 'off' }, lastArgs = null;
+  let pending = Promise.resolve();
+  function enqueue(task) { const result = pending.then(task); pending = result.catch(() => {}); return result; }
 
   async function open(ports, description = 'Strøm') {
     lastArgs = [ports, description];
@@ -107,12 +109,12 @@ function createUpnp({ log = console, discoverOpts } = {}) {
           ok.push(p);
         } catch (e) { failed.push({ port: p, error: e.message }); }
       }
-      mapped = ok;
+      mapped = [...new Set([...mapped, ...ok])];
       state = { state: ok.length ? 'open' : 'failed', ports, ok, failed: failed.map((f) => f.port), error: failed[0] && failed[0].error, externalIp, internal, shared: isSharedAddress(externalIp) };
       log.log(`[Strøm UPnP] ports ${ok.join(', ') || 'none'} opened on the router${externalIp ? ` (internet address ${externalIp})` : ''}${failed.length ? `; failed: ${failed.map((f) => f.port).join(', ')} (${failed[0].error})` : ''}`);
       if (state.shared) log.warn('[Strøm UPnP] the router\'s internet address is shared by the internet provider (CGNAT): opening ports will not make this PC reachable');
       if (renewTimer) clearInterval(renewTimer);
-      renewTimer = setInterval(() => { if (lastArgs) open(...lastArgs); }, RENEW_MS);
+      renewTimer = setInterval(() => { const args = lastArgs; if (args) enqueue(() => lastArgs === args ? open(...args) : undefined); }, RENEW_MS);
       if (renewTimer.unref) renewTimer.unref();
     } catch (e) {
       state = { state: 'failed', ports, error: e.message };
@@ -129,7 +131,7 @@ function createUpnp({ log = console, discoverOpts } = {}) {
     state = { state: 'off' };
   }
 
-  return { open, close, status: () => state, externalIp: () => (state.state === 'open' && !state.shared ? state.externalIp : '') };
+  return { open: (...args) => enqueue(() => open(...args)), close: () => enqueue(close), status: () => state, externalIp: () => (state.state === 'open' && !state.shared ? state.externalIp : '') };
 }
 
 module.exports = { createUpnp, discover, findService, isSharedAddress };

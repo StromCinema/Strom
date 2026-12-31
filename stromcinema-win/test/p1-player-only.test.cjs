@@ -153,6 +153,7 @@ test('this PC\'s settings: mpv and passthrough are saved; switching to a server 
     await new Promise((res) => setImmediate(res));
     saved = JSON.parse(fs.readFileSync(path.join(dir, 'strom-config.json'), 'utf8'));
     assert.equal(saved.mode, 'server'); assert.equal(saved.serverOnly, true);
+    assert.equal(saved.cloudUrl, ''); assert.equal(saved.upnp, false);
     assert.deepEqual(modes, ['server']);
 
     await post('/api/player/change');

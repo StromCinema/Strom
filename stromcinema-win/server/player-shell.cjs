@@ -264,7 +264,8 @@ function start(opts) {
   app.post('/api/player/mode', (req, res) => {
     const mode = req.body && req.body.mode;
     if (!MODES_HERE.includes(mode)) return res.status(400).json({ error: 'unknown mode' });
-    save({ mode, serverOnly: mode === 'server' });
+    // A former player-only install must not silently enable Cloud when it becomes a server.
+    save({ ...(config.cloudUrl === undefined ? { cloudUrl: '', upnp: false } : {}), mode, serverOnly: mode === 'server' });
     res.json({ ok: true, mode });
     if (opts.onModeChange) setImmediate(() => opts.onModeChange(mode));
   });

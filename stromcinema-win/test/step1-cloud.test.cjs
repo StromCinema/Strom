@@ -147,13 +147,60 @@ test('without system encryption the key is stored readable (plain Node only) and
 
 const hasDeps = ['express', 'axios', 'cors'].every((m) => { try { require.resolve(m); return true; } catch { return false; } });
 
-test('without a cloud address in the config the default (test) address is used; an empty one turns the cloud off', () => {
-  const cloudMod = require('../server/cloud.cjs');
-  assert.match(cloudMod.DEFAULT_CLOUD_URL, /^https:\/\/[^/]+$/);
-  assert.equal(cloudMod.cleanCloudUrl(cloudMod.DEFAULT_CLOUD_URL), cloudMod.DEFAULT_CLOUD_URL);
-  const src = fs.readFileSync(path.join(__dirname, '../server/strom-server.cjs'), 'utf8');
-  // the default comes first, so a saved address (also an empty one) wins over it
-  assert.match(src, /cloudUrl: cloudMod\.DEFAULT_CLOUD_URL, \.\.\.JSON\.parse/);
+test('new servers are local-only; legacy configurations keep their effective settings', () => {
+  const { initialConfig, DEFAULT_CLOUD_URL, applyRemoteChoice } = require('../server/cloud.cjs');
+  const fresh = initialConfig();
+  assert.equal(fresh.cloudUrl, '');
+  assert.equal(fresh.upnp, false);
+  assert.deepEqual(initialConfig(null), fresh);
+  assert.deepEqual(initialConfig([]), fresh);
+  const old = initialConfig({ libraryPaths: ['movies'] });
+  assert.equal(old.cloudUrl, DEFAULT_CLOUD_URL);
+  assert.equal(old.upnp, true);
+  assert.deepEqual(initialConfig({ cloudUrl: '', upnp: false }), fresh);
+  const custom = initialConfig({ cloudUrl: 'https://other.example.com', upnp: false });
+  assert.equal(custom.cloudUrl, 'https://other.example.com');
+  assert.equal(custom.upnp, false);
+  assert.equal(applyRemoteChoice(fresh, 'true', true), false);
+  assert.deepEqual(fresh, initialConfig());
+  assert.equal(applyRemoteChoice(fresh, true, false), true);
+  assert.equal(fresh.cloudUrl, DEFAULT_CLOUD_URL);
+  assert.equal(fresh.upnp, false);
+  assert.equal(applyRemoteChoice(fresh, true, true), true);
+  assert.equal(fresh.upnp, true);
+  assert.equal(applyRemoteChoice(fresh, false, true), true);
+  assert.deepEqual(fresh, initialConfig());
+  assert.equal(applyRemoteChoice(custom, true, true), true);
+  assert.equal(custom.cloudUrl, 'https://other.example.com');
+});
+
+test('fresh server stays offline until consent and opens router ports only after separate consent', { skip: !hasDeps && 'run npm install first' }, async () => {
+  const dir = tmp(), w = fakeWorker(), opened = [];
+  const upnp = { close: async () => {}, open: async ports => { opened.push(ports); }, status: () => ({}), externalIp: () => '' };
+  const srv = await require('../server/strom-server.cjs').start({ dataDir: dir, port: 0, mdns: false, ndc: null, upnp, cloudFetch: w.fetchImpl });
+  const base = 'http://127.0.0.1:' + srv.port;
+  const post = (remoteAccess, automaticForwarding) => fetch(base+'/api/mode', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode:'both',remoteAccess,automaticForwarding}) });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+  try {
+    assert.equal(srv.getConfig().cloudUrl, '');
+    assert.equal(srv.getConfig().upnp, false);
+    await tick();
+    assert.equal(w.calls.length, 0);
+    assert.equal(opened.length, 0);
+    assert.equal((await post(true, false)).status, 200);
+    await tick();
+    assert.ok(w.calls.includes('POST /install/register'));
+    assert.equal(opened.length, 0);
+    assert.equal((await post(true, true)).status, 200);
+    await tick();
+    assert.equal(opened.length, 1);
+    assert.equal((await post(false, true)).status, 200);
+    await tick();
+    assert.equal(srv.getConfig().cloudUrl, '');
+    assert.equal(srv.getConfig().upnp, false);
+    assert.equal(srv.cloud.authHeaders(), null);
+    assert.equal(opened.length, 1);
+  } finally { await srv.close(); await removeTempDir(dir); }
 });
 
 // cloudUrl '' in the config: the cloud is off, so this test never talks to the real (test) worker

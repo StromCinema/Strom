@@ -37,9 +37,9 @@ function start(opts = {}) {
   const CONFIG_FILE = fs.existsSync(newFile) || !fs.existsSync(oldFile) ? newFile : oldFile;
 
   function loadConfig() {
-    try { if (fs.existsSync(CONFIG_FILE)) return { libraryPaths: [], tmdbApiKey: '', cloudUrl: cloudMod.DEFAULT_CLOUD_URL, ...JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) }; }
+    try { if (fs.existsSync(CONFIG_FILE)) return cloudMod.initialConfig(JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'))); }
     catch (e) { console.warn('[Strøm] Could not read', path.basename(CONFIG_FILE), '-', e.message); }
-    return { libraryPaths: [], tmdbApiKey: '', cloudUrl: cloudMod.DEFAULT_CLOUD_URL };
+    return cloudMod.initialConfig();
   }
   const config = loadConfig();
   const saveConfig = () => { try { fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8'); } catch (e) { console.warn('[Strøm] Could not save config:', e.message); } };
@@ -116,7 +116,7 @@ function start(opts = {}) {
 
   // ---- the app's API (library, covers, progress, shelf settings) ----
   // ---- Strøm cloud identity (Share Your Library). Does nothing until a cloud address is set on the setup page. ----
-  const cloud = cloudMod.createCloud({ getConfig: () => config, dataDir, protect: opts.protect, unprotect: opts.unprotect });
+  const cloud = cloudMod.createCloud({ getConfig: () => config, dataDir, protect: opts.protect, unprotect: opts.unprotect, fetchImpl: opts.cloudFetch });
   // ---- direct connections to friends' Strøm servers (P2P). Strøm cloud is only used for the handshake. ----
   // Strøm Web: browsers the owner has approved (opts.notify shows a Windows notification in the desktop app)
   // push notifications to the owner's phone (web-push.cjs): straight from this PC, never through Strøm cloud
@@ -139,11 +139,16 @@ function start(opts = {}) {
     onNewRequest: ({ name, code }) => { pushToPhones({ title: 'Someone wants to connect', body: `${name} wants to use your Strøm library. Code ${code}. Tap to answer.`, url: '/app/?approve=1', tag: 'strom-pair' }, 'strom-pair').catch(() => {}); } });
   // the router: open Strøm's fixed UDP ports automatically (UPnP), so phones and friends on other networks can connect
   const upnp = opts.upnp || upnpMod.createUpnp();
-  const syncPorts = async () => {
-    await upnp.close();
-    if (config.upnp === false || !cloudMod.cleanCloudUrl(config.cloudUrl)) return;
-    const { begin, end } = p2pMod.portRange(config);
-    await upnp.open(Array.from({ length: end - begin + 1 }, (_, i) => begin + i), 'Strøm direct connections');
+  // Serialize changes so disabling forwarding during an in-flight mapping cannot leave it open.
+  let portSync = Promise.resolve(), portsStopping = false;
+  const syncPorts = () => {
+    portSync = portSync.catch(() => {}).then(async () => {
+      await upnp.close();
+      if (portsStopping || config.upnp !== true || !cloudMod.cleanCloudUrl(config.cloudUrl)) return;
+      const { begin, end } = p2pMod.portRange(config);
+      await upnp.open(Array.from({ length: end - begin + 1 }, (_, i) => begin + i), 'Strøm direct connections');
+    });
+    return portSync;
   };
   // Share Your Library: friends' libraries this server has added, and who may see ours (asked and answered through the cloud)
   const shares = sharesMod.createShares({
@@ -344,7 +349,7 @@ function start(opts = {}) {
     webPictureSubs: config.webPictureSubs === 'off' ? 'off' : 'burn', libraryCheck: tvApi.libraryCheckStatus(),
     limitAway: activity.limits().away, limitPerFriend: activity.limits().perFriend, uploadLimitMbps: Number(config.uploadLimitMbps) || 0,
     remoteQuality: streamQuality.qualityOf(config).preset, remoteCustomMbps: Number(config.remoteCustomMbps) || 5,
-    encoder: await Promise.race([tvApi.encoderInfo(), new Promise((r) => setTimeout(() => r('checking…'), 4000))]), categories: categoryList(), folders: folders().map((f) => ({ path: f.path, cat: categories.folderCat(f, categoryList()) })), tmdbKeySaved: !!config.tmdbApiKey, tmdbSource: ['cloud', 'own'].includes(config.tmdbSource) ? config.tmdbSource : 'auto', tmdbUsing: tvApi.tmdbInfo(), passthrough: !!config.passthrough, refreshMatch: ['smooth', 'switch'].includes(config.refreshMatch) ? config.refreshMatch : 'off', serverOnly: welcome.modeOf(config) === 'server', mode: welcome.modeOf(config) || 'both', playerReady: welcome.PLAYER_READY, mpvPath: config.mpvPath || '', installName: cloudMod.cleanName(config.installName), cloudUrl: config.cloudUrl || '', appUrl: cloudMod.cleanCloudUrl(config.cloudUrl) ? cloudMod.siteUrls(config.cloudUrl).app : '', privacyUrl: cloudMod.siteUrls(config.cloudUrl).privacy, cloud: cloud.status(), p2p: p2p.status(), p2pPort: p2pMod.portRange(config).begin, p2pConnections: p2pMod.connectionLimit(config), upnp: config.upnp !== false, upnpStatus: upnp.status() }));
+    encoder: await Promise.race([tvApi.encoderInfo(), new Promise((r) => setTimeout(() => r('checking…'), 4000))]), categories: categoryList(), folders: folders().map((f) => ({ path: f.path, cat: categories.folderCat(f, categoryList()) })), tmdbKeySaved: !!config.tmdbApiKey, tmdbSource: ['cloud', 'own'].includes(config.tmdbSource) ? config.tmdbSource : 'auto', tmdbUsing: tvApi.tmdbInfo(), passthrough: !!config.passthrough, refreshMatch: ['smooth', 'switch'].includes(config.refreshMatch) ? config.refreshMatch : 'off', serverOnly: welcome.modeOf(config) === 'server', mode: welcome.modeOf(config) || 'both', playerReady: welcome.PLAYER_READY, mpvPath: config.mpvPath || '', installName: cloudMod.cleanName(config.installName), cloudUrl: config.cloudUrl || '', defaultCloudUrl: cloudMod.DEFAULT_CLOUD_URL, appUrl: cloudMod.cleanCloudUrl(config.cloudUrl) ? cloudMod.siteUrls(config.cloudUrl).app : '', privacyUrl: cloudMod.siteUrls(config.cloudUrl).privacy, cloud: cloud.status(), p2p: p2p.status(), p2pPort: p2pMod.portRange(config).begin, p2pConnections: p2pMod.connectionLimit(config), upnp: config.upnp === true, upnpStatus: upnp.status() }));
   app.post('/api/setup', pcOnly, (req, res) => {
     const b = req.body || {};
     if (Array.isArray(b.categories)) {
@@ -376,6 +381,7 @@ function start(opts = {}) {
       if (b.cloudUrl.trim() && !u) cloudError = 'The Strøm cloud address must start with https://';
       else config.cloudUrl = u;
     }
+    if (!cloudMod.cleanCloudUrl(config.cloudUrl)) config.upnp = false;
     saveConfig();
     syncCloud();
     res.json({ ok: true, cloudError });
@@ -388,12 +394,19 @@ function start(opts = {}) {
     // Strøm Web lives at /app/ on the Strøm Cloud address (the product page is at /)
     webUrl: cloudMod.cleanCloudUrl(config.cloudUrl) ? cloudMod.siteUrls(config.cloudUrl).app : '', webSeen: !!config.webIntroSeen,
     privacyUrl: cloudMod.siteUrls(config.cloudUrl).privacy,
+    remoteAccess: !!cloudMod.cleanCloudUrl(config.cloudUrl), automaticForwarding: config.upnp === true,
   }));
   app.post('/api/mode', pcOnly, (req, res) => {
     const mode = req.body && req.body.mode;
     if (!welcome.MODES.includes(mode) || (mode === 'player' && !welcome.PLAYER_READY)) return res.status(400).json({ error: 'unknown mode' });
+    const b = req.body;
+    const hasRemoteChoice = b.remoteAccess !== undefined || b.automaticForwarding !== undefined;
+    if (mode !== 'player' && hasRemoteChoice && !cloudMod.applyRemoteChoice(config, b.remoteAccess, b.automaticForwarding)) {
+      return res.status(400).json({ error: 'Choose remote access and automatic port forwarding.' });
+    }
     config.mode = mode; config.serverOnly = mode === 'server';
     saveConfig();
+    if (mode !== 'player' && hasRemoteChoice) syncCloud();
     res.json({ ok: true, mode });
   });
   app.post('/api/welcome/web-seen', pcOnly, (req, res) => { if (!config.webIntroSeen) { config.webIntroSeen = true; saveConfig(); } res.json({ ok: true }); });
@@ -636,8 +649,9 @@ function start(opts = {}) {
       cloud.start().then(() => p2p.start());
       syncPorts().catch(() => {});
       const close = () => new Promise((done) => {
-        cloud.stop(); p2p.stop(); shares.stop(); livetv.stop(); tvApi.stopLibraryCheck(); upnp.close().catch(() => {});
-        const fin = () => server.close(() => done());
+        cloud.stop(); p2p.stop(); shares.stop(); livetv.stop(); tvApi.stopLibraryCheck();
+        portsStopping = true; const portsClosed = syncPorts().catch(() => {});
+        const fin = () => server.close(() => portsClosed.then(done));
         if (bonjour) bonjour.unpublishAll(() => { bonjour.destroy(); fin(); }); else fin();
         if (server.closeAllConnections) server.closeAllConnections();
       });
@@ -696,7 +710,8 @@ small{color:#9b91b5}button{margin-top:24px;padding:12px 26px;border:0;border-rad
 <section class="page" data-page="cloud" hidden><h1>Strøm Cloud</h1><p class="lead">Your server's identity on the internet, needed for Strøm Web and for sharing with friends. Strøm Cloud only connects devices; your films always go straight from this PC.</p>
 <div class="row"><div><label>Your installation ID <small>(give it to friends who want to invite you)</small></label><div style="display:flex;gap:8px"><input id="instId" readonly placeholder="Not registered yet"><button id="copyId" type="button" style="margin:0;padding:0 16px;background:#3a2a5a">Copy</button></div></div>
 <div><label>Server name <small>(shown to people you invite)</small></label><input id="installName" maxlength="40" placeholder="Strøm-server"></div></div>
-<label>Strøm cloud address <small>(leave empty to turn Strøm Cloud off: no shared movie info, Strøm Web or sharing)</small></label><input id="cloudUrl" placeholder="https://strom-cloud.<name>.workers.dev">
+<label>Strøm cloud address <small>(leave empty to turn Strøm Cloud off: no shared movie info, Strøm Web or sharing)</small></label><div style="display:flex;gap:8px;align-items:center"><input id="cloudUrl" placeholder="Off — local network only"><button id="enableCloud" type="button" disabled style="margin:0;white-space:nowrap;background:#3a2a5a">Use Strøm Cloud</button></div>
+<small style="display:block;margin-top:6px;opacity:.7">Cloud is optional. Enable it and press Save for remote sharing, Strøm Web and shared movie info. Automatic port forwarding is a separate choice.</small>
 <small id="cloudState" style="display:block;margin-top:6px"></small>
 <label>Connections at the same time <small>(from outside the home)</small></label>
 <div style="display:flex;gap:14px;align-items:center"><select id="p2pConnections" style="width:100px"><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option></select><small id="p2pRange"></small></div>
@@ -741,7 +756,7 @@ const addRow=(p,c)=>{const d=document.createElement('div');d.className='frow';d.
 renderCats();
 $('addcat').onclick=()=>{cats.push({id:'c-'+Date.now().toString(36),name:'',type:'movie'});renderCats();refreshFolderCats();const rows=$('cats').children;rows[rows.length-1].firstChild.focus();};
 $('add').onclick=()=>addRow('','movies');
-const CLOUD_TXT={off:'Sharing is off.',connecting:'Connecting to Strøm cloud…',ok:'Connected.',offline:'Strøm cloud could not be reached. Strøm keeps trying.',error:'Strøm cloud answered with an error'};
+const CLOUD_TXT={off:'Strøm Cloud is off — local network only.',connecting:'Connecting to Strøm cloud…',ok:'Connected.',offline:'Strøm cloud could not be reached. Strøm keeps trying.',error:'Strøm cloud answered with an error'};
 function showCloud(s){const c=s.cloud||s;cloudDot(c.state);$('instId').value=c.id||'';const t=CLOUD_TXT[c.state]||'';$('cloudState').textContent=t+(c.state==='error'&&c.error?': '+c.error:'')+(c.state==='ok'&&c.expiresAt?' Valid until '+new Date(c.expiresAt).toLocaleDateString()+' (renewed automatically while Strøm runs).':'');}
 $('copyId').onclick=async()=>{const v=$('instId').value;if(!v)return;try{await navigator.clipboard.writeText(v);}catch(e){$('instId').select();document.execCommand('copy');}$('copyId').textContent='Copied';setTimeout(()=>{$('copyId').textContent='Copy';},1500);};
 function esc(t){return String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -819,9 +834,13 @@ $('watchLimited').innerHTML=(s.timeLimited||[]).length?'<label>Browsers with tim
 $('watchLimited').addEventListener('click',async e=>{const b=e.target.closest('button[data-endweb]');if(!b||!confirm('End access for this browser now? It has to ask again.'))return;await fetch('/api/web/devices/'+b.dataset.endweb+'/remove',{method:'POST'}).catch(()=>{});loadWatching();loadWeb();});
 $('watchList').addEventListener('click',async e=>{const b=e.target.closest('button[data-stop]');if(!b||!confirm('Stop this film for them?'))return;await fetch('/api/activity/'+b.dataset.stop+'/stop',{method:'POST'}).catch(()=>{});loadWatching();});
 loadWatching();setInterval(loadWatching,4000);
+let defaultCloudUrl='';
+function syncForwardingChoice(){const enabled=!!$('cloudUrl').value.trim();$('upnp').disabled=!enabled;if(!enabled)$('upnp').checked=false;}
+$('cloudUrl').oninput=syncForwardingChoice;
+$('enableCloud').onclick=()=>{if(!$('cloudUrl').value.trim())$('cloudUrl').value=defaultCloudUrl;syncForwardingChoice();$('cloudUrl').focus();};
 function showRange(s){const n=+$('p2pConnections').value||10,p=+$('p2pPort').value||46100,c=s&&s.p2p&&s.p2p.connections;$('p2pRange').textContent='UDP ports '+p+'–'+(p+n-1)+(c?' · '+c.used+' of '+c.max+' in use now':'');}
 $('p2pConnections').onchange=()=>showRange();$('p2pPort').oninput=()=>showRange();
-function showUpnp(u,port,n){n=n||10;const r=port+'–'+(port+n-1);const t={off:'Ports are opened when Strøm cloud is set.',working:'Opening the ports on your router…',
+function showUpnp(u,port,n){n=n||10;const r=port+'–'+(port+n-1);const t={off:'Automatic port forwarding is off or has not started yet.',working:'Opening the ports on your router…',
 open:'UDP ports '+r+' are open on your router'+(u.externalIp?' (internet address '+u.externalIp+')':'')+'. Phones and friends on other networks can connect.',
 'no-upnp':'Your router did not answer (UPnP is off). Open UDP ports '+r+' to this PC'+(u.internal?' ('+u.internal+')':'')+' in your router, or turn on UPnP there.',
 failed:'Your router refused to open the ports'+(u.error?' ('+u.error+')':'')+'. Open UDP ports '+r+' to this PC'+(u.internal?' ('+u.internal+')':'')+' in your router.'}[u.state]||'';
@@ -854,10 +873,10 @@ if(window.stromDesktop){$('desk').style.display='block';$('back').style.display=
 (async()=>{const s=await (await fetch('/api/setup')).json();$('passthrough').value=s.passthrough?'on':'off';$('refreshMatch').value=s.refreshMatch||'off';$('mode').value=s.mode||'both';if(!s.playerReady)$('mode').querySelector('[value=player]').disabled=true;$('mpvPath').value=s.mpvPath||'';if(s.categories&&s.categories.length){cats=s.categories;renderCats();}s.folders.forEach(f=>addRow(f.path,f.cat));if(!s.folders.length)addRow('','movies');for(const r of document.querySelectorAll('input[name=rq]'))r.checked=r.value===s.remoteQuality;$('rqMbps').value=s.remoteCustomMbps;$('encoderInfo').textContent='Picture conversion on this PC: '+s.encoder;
 $('webPictureSubs').value=s.webPictureSubs||'burn';if(s.libraryCheck){$('libraryCheck').value=s.libraryCheck.every;showLibraryCheck(s.libraryCheck);}$('limitAway').value=String(s.limitAway||3);$('limitPerFriend').value=String(s.limitPerFriend||1);$('uploadLimitMbps').value=String(s.uploadLimitMbps||0);$('p2pPort').value=s.p2pPort;$('upnp').checked=s.upnp;$('p2pConnections').value=String(s.p2pConnections||10);showUpnp(s.upnpStatus||{},s.p2pPort,s.p2pConnections);showRange(s);
 showCloud(s);if(window.stromDesktop&&window.stromDesktop.openWebIntro){$('webIntroRow').hidden=false;$('webIntroBtn').onclick=()=>window.stromDesktop.openWebIntro();}if(s.appUrl){$('webHow').innerHTML='Open <a href="'+esc(s.appUrl)+'" target="_blank">'+esc(s.appUrl.replace('https://','').replace('http://',''))+'</a> on any device, enter your installation ID and approve the browser here.';}if(s.privacyUrl)$('privacyLink').href=s.privacyUrl;
-$('installName').value=s.installName||'';$('cloudUrl').value=s.cloudUrl||'';if(s.tmdbKeySaved){$('tmdbsaved').style.display='block';$('tmdb').placeholder='Saved (hidden)';}$('tmdbSource').value=s.tmdbSource||'auto';$('tmdbUsing').textContent={own:'In use now: your own key.',cloud:'In use now: Strøm Cloud (shared key).',none:s.tmdbSource==='own'?'No key yet: paste your TMDB key below.':'Not available yet: waiting for Strøm Cloud. Check the address under Strøm Cloud, or add your own key.'}[s.tmdbUsing]||'';
+$('installName').value=s.installName||'';$('cloudUrl').value=s.cloudUrl||'';defaultCloudUrl=s.defaultCloudUrl||'';$('enableCloud').disabled=!defaultCloudUrl;syncForwardingChoice();if(s.tmdbKeySaved){$('tmdbsaved').style.display='block';$('tmdb').placeholder='Saved (hidden)';}$('tmdbSource').value=s.tmdbSource||'auto';$('tmdbUsing').textContent={own:'In use now: your own key.',cloud:'In use now: Strøm Cloud (shared key).',none:s.tmdbSource==='own'?'No key yet: paste your TMDB key below.':'Not available yet: waiting for Strøm Cloud. Check the address under Strøm Cloud, or add your own key.'}[s.tmdbUsing]||'';
 const t=(await (await fetch('/api/tv/settings')).json());const v=t.settings||t;if(/^#/.test(v.background||'')){$('background').value='custom';$('bgcustom').value=v.background;$('bgcustom').style.display='block';v.background=undefined;}if(v.language&&![...$('language').options].some(o=>o.value===v.language))$('language').add(new Option(v.language,v.language));for(const k of ['pose','gridColumns','fit','sort','language','round','speed','quality','background','intro','audioConvert','refreshRate','dolbyVision','trailers','trickplay','preferredAudio','preferredSubtitle'])if(v[k]!==undefined)$(k).value=v[k];})();
 $('save').onclick=async()=>{const J={method:'POST',headers:{'Content-Type':'application/json'}};
 const sr=await (await fetch('/api/setup',{...J,body:JSON.stringify({libraryCheck:$('libraryCheck').value,limitAway:+$('limitAway').value,limitPerFriend:+$('limitPerFriend').value,uploadLimitMbps:+$('uploadLimitMbps').value,categories:cats.filter(c=>!c.locked&&c.name.trim()).map(c=>({id:c.id,name:c.name.trim(),type:c.type})),folders:[...document.querySelectorAll('.frow')].map(d=>({path:d.children[0].value,cat:d.children[1].value})),installName:$('installName').value,webPictureSubs:$('webPictureSubs').value,p2pPort:Number($('p2pPort').value)||46100,p2pConnections:+$('p2pConnections').value||10,upnp:$('upnp').checked,remoteQuality:(document.querySelector('input[name=rq]:checked')||{}).value,remoteCustomMbps:Number($('rqMbps').value)||5,cloudUrl:$('cloudUrl').value,tmdbApiKey:$('tmdb').value,tmdbSource:$('tmdbSource').value,clearTmdbKey:clearKey&&!$('tmdb').value.trim(),passthrough:$('passthrough').value==='on',refreshMatch:$('refreshMatch').value,mode:$('mode').value,mpvPath:$('mpvPath').value})})).json();
 await fetch('/api/tv/settings',{...J,body:JSON.stringify({pose:$('pose').value,gridColumns:$('gridColumns').value,fit:$('fit').value,sort:$('sort').value,language:$('language').value,quality:$('quality').value,intro:$('intro').value,audioConvert:$('audioConvert').value,refreshRate:$('refreshRate').value,dolbyVision:$('dolbyVision').value,trailers:$('trailers').value,trickplay:$('trickplay').value,preferredAudio:$('preferredAudio').value,preferredSubtitle:$('preferredSubtitle').value,background:$('background').value==='custom'?$('bgcustom').value:$('background').value,round:Number($('round').value),speed:Number($('speed').value)})});
-await fetch('/api/tv/refresh',{method:'POST'});if(sr.cloudError)$('cloudState').textContent=sr.cloudError;else setTimeout(async()=>{try{showCloud(await (await fetch('/api/cloud/status')).json());}catch(e){}},1500);$('msg').textContent=window.stromDesktop?'Saved.':'Saved. Restart the TV app or press OK to refresh.';};
+await fetch('/api/tv/refresh',{method:'POST'});if(sr.cloudError)$('cloudState').textContent=sr.cloudError;else setTimeout(async()=>{try{const status=await (await fetch('/api/cloud/status')).json();showCloud(status);showUpnp(status.upnp||{},Number($('p2pPort').value)||46100,+$('p2pConnections').value||10);}catch(e){}},1500);$('msg').textContent=window.stromDesktop?'Saved.':'Saved. Restart the TV app or press OK to refresh.';};
 </script></body></html>`;
