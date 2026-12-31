@@ -2,8 +2,8 @@
 //  - Registers the first time a cloud address is set, then sends a heartbeat at start-up and every 6 hours
 //    (an installation that is silent for 30 days expires; it then registers again and gets a new ID).
 //  - The secret key is stored encrypted with Windows' own protection (Electron safeStorage) when available.
-//  - The address is config.cloudUrl. Without one in the config, DEFAULT_CLOUD_URL (below) is used: the test worker
-//    until the real domain exists. An empty address turns the cloud off, and then nothing is sent anywhere.
+//  - New installations start with Cloud off; existing settings are preserved.
+//    The default service address is used when the owner opts in.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -194,6 +194,22 @@ function createCloud({ getConfig, dataDir, protect, unprotect, fetchImpl, log = 
 /** the Strøm cloud a new installation uses until its owner changes it (shared movie info, Strøm Web, sharing) */
 const DEFAULT_CLOUD_URL = 'https://strom-cloud.stromweb.workers.dev';
 
+/** Fresh installs (including an unreadable config) are local-only. Preserve the effective defaults of older configs. */
+function initialConfig(saved) {
+  const legacy = saved && typeof saved === 'object' && !Array.isArray(saved);
+  const config = { libraryPaths: [], tmdbApiKey: '', cloudUrl: legacy ? DEFAULT_CLOUD_URL : '', ...(legacy ? saved : {}) };
+  config.upnp = legacy && typeof saved.upnp === 'boolean' ? saved.upnp : !!(legacy && cleanCloudUrl(config.cloudUrl));
+  return config;
+}
+
+/** First-start choices: an explicit opt-in, with automatic forwarding only when Cloud is enabled. */
+function applyRemoteChoice(config, remoteAccess, automaticForwarding) {
+  if (typeof remoteAccess !== 'boolean' || typeof automaticForwarding !== 'boolean') return false;
+  config.cloudUrl = remoteAccess ? cleanCloudUrl(config.cloudUrl) || DEFAULT_CLOUD_URL : '';
+  config.upnp = remoteAccess && automaticForwarding;
+  return true;
+}
+
 /** The Strøm website on the same address as Strøm Cloud: the product page (/), Strøm Web (/app/) and the privacy page
  *  (/privacy/). With Strøm Cloud turned off the default address is used, so the privacy policy can always be opened. */
 function siteUrls(cloudUrl) {
@@ -207,4 +223,4 @@ function isSiteUrl(url, cloudUrl) {
   return u.startsWith(site + '/') && !/[\s"'<>]/.test(u);
 }
 
-module.exports = { createCloud, cleanCloudUrl, cleanName, DEFAULT_NAME, HEARTBEAT_MS, DEFAULT_CLOUD_URL, siteUrls, isSiteUrl };
+module.exports = { createCloud, cleanCloudUrl, cleanName, DEFAULT_NAME, HEARTBEAT_MS, DEFAULT_CLOUD_URL, initialConfig, applyRemoteChoice, siteUrls, isSiteUrl };

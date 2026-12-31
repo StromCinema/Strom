@@ -31,6 +31,12 @@ h1{font-size:28px;margin:0 0 8px}.lead{color:#9b91b5;margin:0 0 24px;line-height
 .mode .ic svg{width:28px;height:28px;fill:none;stroke:#b9a8ff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .mode b{display:block;font-size:18px;margin-bottom:4px}.mode span{color:#b3a8d4;line-height:1.45}
 .mode em{font-style:normal;font-size:12px;font-weight:700;color:#e8b04b;margin-left:8px;letter-spacing:.5px}
+.choices{display:grid;gap:12px;margin:0 0 16px}
+.choice{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;padding:18px 20px;border:1px solid #2e2450;border-radius:14px;background:#130e26;cursor:pointer}
+.choice b{display:block;font-size:18px;margin-bottom:6px}.choice small{color:#b3a8d4;line-height:1.5;font-size:15px;display:block}
+.choice input{width:24px;height:24px;accent-color:#6c48ec;cursor:pointer}.choice:has(input:disabled){opacity:.55;cursor:default}
+.cloud-status{color:#9fe3a0;background:#172b25;border-radius:10px;padding:12px 16px;margin:0 0 16px;font-weight:600}
+#cloudError{color:#ffb6b6;margin:10px 0}
 .note{color:#7d7399;font-size:14px;margin:18px 2px 0}
 .code{display:flex;align-items:center;gap:14px;margin:6px 0 20px;padding:16px 18px;border:1px solid #2e2450;border-radius:14px;background:#130e26}
 .code .k{color:#9b91b5;font-size:14px}.code .v{font-size:26px;font-weight:700;letter-spacing:2px;font-variant-numeric:tabular-nums}
@@ -53,6 +59,19 @@ button.primary{background:#6c48ec}button:focus-visible{outline:3px solid #b9a8ff
 <button class="mode" data-mode="server"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="7" rx="1.5"/><rect x="4" y="13.5" width="16" height="7" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></svg></span><span><b>Server only</b><span>This PC shares my films. I watch on TVs, phones and other PCs. Strøm runs quietly in the system tray.</span></span></button>
 </div>
 <p class="note">Not sure? Choose <b>Server and player</b>.</p>
+</section>
+
+<section id="vCloud" hidden>
+<h1>Strøm Cloud</h1>
+<p class="lead">Choose how you want to use Strøm outside your home.</p>
+<div class="choices">
+<label class="choice"><span><b>Remote access</b><small>Enable Strøm Web, shared movie info and sharing with approved friends. Films are streamed directly from your PC.</small></span><input id="remoteAccess" type="checkbox"></label>
+<label class="choice"><span><b>Automatic port forwarding</b><small>Allow Strøm to open the UDP ports required for direct connections using UPnP.</small></span><input id="automaticForwarding" type="checkbox" disabled></label>
+</div>
+<p class="cloud-status" id="cloudChoiceStatus" role="status">Local network only</p>
+<p class="lead">You can change these options at any time in Settings. With Cloud off, add your own TMDB key to fetch movie info and covers.</p>
+<div class="btns"><button class="primary" id="continueCloud">Continue</button><button id="backMode">Back</button></div>
+<p id="cloudError" role="alert" hidden></p>
 </section>
 
 <section id="vWeb" hidden>
@@ -84,12 +103,37 @@ const view=(location.hash||'#mode').slice(1);
     $('vMode').hidden=false;
     const player=document.querySelector('[data-mode=player]');
     if(!s.playerReady){player.setAttribute('aria-disabled','true');$('soon').hidden=false;}
-    for(const b of document.querySelectorAll('.mode')){
-      b.onclick=async()=>{
-        if(b.getAttribute('aria-disabled')==='true')return;
-        const mode=b.dataset.mode;
-        await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
+    let selectedMode='';
+    const remote=$('remoteAccess'), forwarding=$('automaticForwarding'), next=$('continueCloud');
+    remote.checked=!!s.remoteAccess; forwarding.checked=!!s.automaticForwarding;
+    function choicesChanged(){
+      forwarding.disabled=!remote.checked;
+      if(!remote.checked)forwarding.checked=false;
+      $('cloudChoiceStatus').textContent=!remote.checked?'Local network only':forwarding.checked?'Remote access · automatic port forwarding':'Remote access · no automatic port forwarding';
+    }
+    remote.onchange=forwarding.onchange=choicesChanged;choicesChanged();
+    let saving=false;
+    async function finish(mode, choices){
+      if(saving)return;
+      saving=true;next.disabled=true;$('backMode').disabled=true;$('cloudError').hidden=true;
+      try{
+        const r=await fetch('/api/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,...choices})});
+        if(!r.ok||!(await r.json()).ok)throw new Error('Could not save your choices.');
         if(desk.welcomeDone)desk.welcomeDone(mode);else window.close();
+      }catch(e){
+        saving=false;next.disabled=false;$('backMode').disabled=false;
+        if(mode==='player'){alert('Could not save your choice. Please try again.');return;}
+        $('cloudError').textContent='Could not save your choices. Please try again.';$('cloudError').hidden=false;
+      }
+    }
+    next.onclick=()=>finish(selectedMode,{remoteAccess:remote.checked,automaticForwarding:forwarding.checked});
+    $('backMode').onclick=()=>{$('vCloud').hidden=true;$('vMode').hidden=false;document.querySelector('[data-mode='+selectedMode+']').focus();};
+    for(const b of document.querySelectorAll('.mode')){
+      b.onclick=()=>{
+        if(saving||b.getAttribute('aria-disabled')==='true')return;
+        selectedMode=b.dataset.mode;
+        if(selectedMode==='player')return finish(selectedMode,{});
+        $('vMode').hidden=true;$('vCloud').hidden=false;remote.focus();
       };
     }
     document.querySelector('[data-mode=both]').focus();

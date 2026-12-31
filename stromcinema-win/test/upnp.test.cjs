@@ -103,3 +103,16 @@ test('fixed ports and the opened port offered to the other side', () => {
   assert.equal(out[2].candidate, 'a=candidate:upnp1 1 UDP 1686052607 203.0.113.42 46100 typ srflx raddr 192.168.0.123 rport 46100');
   assert.equal(withPublicCandidates([host], '', portRange({})).length, 1, 'no opened port: nothing added');
 });
+
+test('disabling UPnP during an in-flight map removes the mappings after the open completes', async () => {
+  const router = await fakeRouter();
+  const upnp = createUpnp({ log: quiet, discoverOpts: { timeoutMs: 300, target: router.target } });
+  try {
+    const opening = upnp.open([46100, 46101]);
+    const closing = upnp.close();
+    await Promise.all([opening, closing]);
+    assert.deepEqual(router.calls.filter(c => c.action === 'DeletePortMapping').map(c => c.port), ['46100', '46101']);
+    assert.equal(upnp.status().state, 'off');
+    assert.equal(upnp.externalIp(), '');
+  } finally { router.close(); }
+});

@@ -39,11 +39,16 @@ async function run(cfg, { registered = true } = {}) {
   return { calls, using: api.tmdbInfo(), library: body };
 }
 
-test('a new installation uses the Strøm cloud by default', () => {
+test('new installations only use the default cloud address after explicit approval', () => {
+  const { initialConfig, applyRemoteChoice } = require('../server/cloud.cjs');
   assert.equal(DEFAULT_CLOUD_URL, 'https://strom-cloud.stromweb.workers.dev');
   assert.equal(cleanCloudUrl(DEFAULT_CLOUD_URL), DEFAULT_CLOUD_URL);
-  const src = fs.readFileSync(path.join(__dirname, '../server/strom-server.cjs'), 'utf8');
-  assert.equal((src.match(/cloudUrl: cloudMod\.DEFAULT_CLOUD_URL/g) || []).length, 2, 'both config defaults name the Strøm cloud');
+  const cfg = initialConfig();
+  assert.equal(cfg.cloudUrl, '');
+  assert.equal(cfg.upnp, false);
+  applyRemoteChoice(cfg, true, false);
+  assert.equal(cfg.cloudUrl, DEFAULT_CLOUD_URL);
+  assert.equal(cfg.upnp, false);
 });
 
 test('auto without a key of your own: movie info through the Strøm cloud, with the installation login, no TMDB key', async () => {
