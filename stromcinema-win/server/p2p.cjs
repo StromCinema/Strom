@@ -7,7 +7,7 @@
 //  No TURN relay: if the two networks do not allow a direct connection, the viewer gets a clear message.
 //
 // Who may connect: browsers approved for Strøm Web, friends this server shares with (Share Your Library; every request is
-// checked against what was shared), and – temporarily – installation IDs listed in config.p2pTestPeers.
+// checked against what was shared).
 'use strict';
 const tunnel = require('./p2p-tunnel.cjs');
 const { cleanCloudUrl } = require('./cloud.cjs');
@@ -64,8 +64,6 @@ function withPublicCandidates(cands, externalIp, range) {
   return cands.concat(extra);
 }
 const candidateTypes = (cands) => [...new Set((cands || []).map((c) => (/ typ (\w+)/.exec(c.candidate || '') || [])[1]).filter(Boolean))];
-
-const peersList = (cfg) => String((cfg && cfg.p2pTestPeers) || '').toUpperCase().split(/[\s,;]+/).filter((x) => ID_RE.test(x));
 
 /** wrap a node-datachannel DataChannel in the small interface p2p-tunnel.cjs uses */
 function wrapChannel(dc) {
@@ -256,7 +254,7 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
     }
     if (payload.kind !== 'offer') return;
     const reply = (p) => { try { signal(from, { ...p, session: payload.session }); } catch { /* lost */ } };
-    // who may connect: a browser approved for Strøm Web (signed offer), or a server on the temporary test list
+    // who may connect: an approved browser (signed offer) or a friend with shared categories
     let mayUse, deviceId = '';
     if (/^WB-/.test(from)) {
       deviceId = webAuth ? webAuth.verify(cloud.status().id, payload) : null;
@@ -265,11 +263,10 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
       mayUse = () => webAuth.isApproved(deviceId);
       log.log(`[Strøm Web] browser ${deviceId} connecting`);
     } else {
-      // a friend you share with (only what you shared, checked per request), or a server on the temporary test list
-      const testPeer = () => peersList(getConfig()).includes(from);
+      // a friend you share with (only what you shared, checked per request)
       const friend = () => !!(shareAccess && shareAccess.allowed(from));
-      if (!testPeer() && !friend()) { log.warn(`[Strøm P2P] refused a connection from ${from} (not shared with)`); return reply({ kind: 'error', code: 'not_allowed' }); }
-      mayUse = (p, method) => testPeer() || (friend() && shareAccess.filter(from, p, method || 'GET'));
+      if (!friend()) { log.warn(`[Strøm P2P] refused a connection from ${from} (not shared with)`); return reply({ kind: 'error', code: 'not_allowed' }); }
+      mayUse = (p, method) => friend() && shareAccess.filter(from, p, method || 'GET');
     }
     if (!makeRoom(from)) { log.warn(`[Strøm P2P] ${from}: all ${connectionLimit(getConfig())} connections are in use; asked to try again later`); return reply({ kind: 'error', code: 'busy' }); }
     dropPeer(from); // a new offer replaces an old connection with the same server
@@ -280,7 +277,7 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
     pc.onDataChannel((dc) => {
       peer.lastUsed = Date.now();
       if (dc.getLabel && dc.getLabel() === 'ctl') return; // only there to start the connection
-      // re-check on every request: removing an ID from the list stops further access right away
+      // re-check on every request: revoking sharing or browser approval stops further access right away
       // the owner's server learns who asks: a friend's server (SC-…) or an approved browser (WEB-<its key id>)
       tunnel.serve(wrapChannel(dc), { port: getPort(), log, filter: mayUse, peer: /^SC-/.test(from) ? from : deviceId ? `WEB-${deviceId}` : '', pace });
     });
@@ -371,7 +368,7 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
     /** after settings changed or the cloud identity changed */
     invalidateCloud,
     reconfigure() { invalidateCloud(); disconnectSignal(); retryMs = 2000; connectSignal(); },
-    status: () => ({ available: !!NDC, signal: wsState, error: wsError, connections: { used: peers.size, max: connectionLimit(getConfig()) }, peers: [...peers].map(([id, p]) => ({ id, role: p.role, state: p.state, route: p.route || '' })), allowed: peersList(getConfig()) }),
+    status: () => ({ available: !!NDC, signal: wsState, error: wsError, connections: { used: peers.size, max: connectionLimit(getConfig()) }, peers: [...peers].map(([id, p]) => ({ id, role: p.role, state: p.state, route: p.route || '' })) }),
     connect, fetchRemote, speedTest,
     /** send a handshake message (used to answer a browser's pair request) */
     send: (to, payload) => signal(to, payload),
@@ -379,4 +376,4 @@ function createP2P({ getConfig, cloud, getPort, log = console, ndc, WebSocketImp
   };
 }
 
-module.exports = { createP2P, wrapChannel, peersList, portRange, connectionLimit, DEFAULT_CONNECTIONS, MIN_CONNECTIONS, MAX_CONNECTIONS, FREE_IDLE_MS, withPublicCandidates, NO_ROUTE };
+module.exports = { createP2P, wrapChannel, portRange, connectionLimit, DEFAULT_CONNECTIONS, MIN_CONNECTIONS, MAX_CONNECTIONS, FREE_IDLE_MS, withPublicCandidates, NO_ROUTE };
