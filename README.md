@@ -1,6 +1,25 @@
 # Strøm
 
-Free media server for Windows, with apps for Android TV, Samsung (Tizen), LG (webOS), and browser access through Strøm Web.
+**One library. Multiple platforms. One cinema.**
+
+A free personal media server and player for Windows, with clients for Android TV, Samsung Tizen, LG webOS and Strøm Web. Built for your own movies and TV series, at home or with approved remote access.
+
+[Website](https://strom-cloud.stromweb.workers.dev/) · [Strøm Web](https://strom-cloud.stromweb.workers.dev/app/) · [Security & privacy](#strøm-cloud--security--privacy) · [Privacy policy](https://strom-cloud.stromweb.workers.dev/privacy/)
+
+![Strøm Fan view with an example movie library](docs/images/strom-fan.jpg)
+
+## Your library, your way
+
+| Shelf view | Grid view |
+| --- | --- |
+| ![Strøm Shelf view](docs/images/strom-shelf.jpg) | ![Strøm Grid view](docs/images/strom-grid.jpg) |
+| Browse your collection like a physical media shelf. | See more of your collection at a glance. |
+
+*The images use illustrative movie artwork to demonstrate the interface. Strøm is a personal media player and server, not a content provider.*
+
+- **At home:** use your Windows PC as a player, media server, or both, and access your library from compatible TV clients on your trusted home network.
+- **Away from home:** optional Strøm Cloud enables Strøm Web and library sharing with approved friends.
+- **Try it first:** explore the built-in demo before setting up your own media folders.
 
 ## Strøm Cloud — security & privacy
 
